@@ -1,128 +1,109 @@
 <!DOCTYPE html>
 <html>
 <body style="margin:0;background:#0a0a0c;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh">
-  <button id="b" style="padding:18px 34px;font-size:18px;font-weight:bold;border-radius:99px;border:none;background:#fff;color:#000">Enter Quest 3 360° AR</button>
-  <p id="msg" style="position:fixed;bottom:24px;opacity:.75;font-size:14px"></p>
+  <button id="b" style="padding:18px 34px;font-size:18px;font-weight:bold;border-radius:99px;border:none;background:#fff;color:#000">Enter Quest 3 visionOS</button>
+  <p id="msg" style="position:fixed;bottom:20px;opacity:.75"></p>
 <script>
-const S = 'Step 1: Direct Finger Push|Reach out and poke the button with your index finger.|Step 2: 360° Room Passthrough|Look around 360°—the panel stays anchored in your room.|Step 3: Quest 3 Calibrated|Poke the button again to restart.'.split('|');
-let step = 0, wasHit = 0;
+const S='STEP 1 OF 5 • DISPLAYS|Align Displays|Hold top button until lenses align.|STEP 2 OF 5 • HANDS|Set Up Hands|Hold hands out to map 3D mesh.|STEP 3 OF 5 • EYES|Set Up Eyes|Look & push button to calibrate.|STEP 4 OF 5 • OPTIC ID|Set Up Optic ID|Look straight ahead to enroll iris.|STEP 5 OF 5 • PERSONA|Capture Persona|Setup complete! Push to restart.'.split('|');
+const PAIRS='0-1,1-2,2-3,3-4,0-5,5-6,6-7,7-8,8-9,0-10,10-11,11-12,12-13,13-14,0-15,15-16,16-17,17-18,18-19,0-20,20-21,21-22,22-23,23-24,6-11,11-16,16-21'.split(',').map(s=>s.split('-').map(Number));
+let step=0,wasHit=0,px=0,py=1.35,pz=-0.75;
 
-const ui = Object.assign(document.createElement('canvas'), {width: 1024, height: 640});
-const ctx = ui.getContext('2d');
-
-function drawUI(hov, prs) {
-  const i = (step % 3) * 2;
-  ctx.clearRect(0, 0, 1024, 640);
-  ctx.fillStyle = 'rgba(22, 26, 36, 0.86)';
-  ctx.beginPath(); ctx.roundRect(16, 16, 992, 608, 44); ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)'; ctx.lineWidth = 4; ctx.stroke();
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)'; ctx.font = 'bold 24px sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText('STEP ' + ((step % 3) + 1) + ' OF 3 • QUEST 3 WEBXR', 512, 95);
-
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 54px sans-serif';
-  ctx.fillText(S.at(i), 512, 185);
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)'; ctx.font = '30px sans-serif';
-  ctx.fillText(S.at(i + 1), 512, 265);
-
-  ctx.fillStyle = prs ? '#34d399' : (hov ? '#38bdf8' : '#ffffff');
-  ctx.beginPath(); ctx.roundRect(312, 380, 400, 90, 45); ctx.fill();
-
-  ctx.fillStyle = hov && !prs ? '#fff' : '#000'; ctx.font = 'bold 32px sans-serif';
-  ctx.fillText('Push Button →', 512, 436);
+const ui=Object.assign(document.createElement('canvas'),{width:1024,height:640}),ctx=ui.getContext('2d');
+function drawUI(hov,prs){
+  const i=(step%5)*3;ctx.clearRect(0,0,1024,640);
+  ctx.fillStyle='rgba(24,28,38,.88)';ctx.beginPath();ctx.roundRect(16,16,992,608,42);ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=4;ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,.65)';ctx.font='bold 22px sans-serif';ctx.textAlign='center';ctx.fillText(S.at(i),512,92);
+  ctx.fillStyle='#fff';ctx.font='bold 56px sans-serif';ctx.fillText(S.at(i+1),512,182);
+  ctx.fillStyle='rgba(255,255,255,.85)';ctx.font='30px sans-serif';ctx.fillText(S.at(i+2),512,265);
+  for(let d=0;d<5;d++){ctx.fillStyle=d===(step%5)?'#fff':'rgba(255,255,255,.25)';ctx.beginPath();ctx.arc(452+d*30,355,7,0,Math.PI*2);ctx.fill();}
+  ctx.fillStyle=prs?'#34d399':(hov?'#38bdf8':'#fff');ctx.beginPath();ctx.roundRect(312,415,400,90,45);ctx.fill();
+  ctx.fillStyle=hov&&!prs?'#fff':'#000';ctx.font='bold 32px sans-serif';ctx.fillText((step%5)===4?'Restart ↺':'Push Next →',512,471);
 }
-drawUI(0, 0);
+drawUI(0,0);
 
-b.onclick = async () => {
-  if (!navigator.xr) { msg.textContent = 'Open this page in Meta Quest Browser over HTTPS.'; return; }
-  try {
-    const xr = await navigator.xr.requestSession('immersive-ar', {
-      optionalFeatures: ['hand-tracking', 'local-floor']
-    });
-    const gl = document.createElement('canvas').getContext('webgl', { xrCompatible: true, alpha: true });
-    xr.updateRenderState({ baseLayer: new XRWebGLLayer(xr, gl) });
-    const ref = await xr.requestReferenceSpace('local-floor');
+b.onclick=async()=>{
+  if(!navigator.xr){msg.textContent='Open in Meta Quest Browser over HTTPS.';return;}
+  try{
+    const xr=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['hand-tracking','local-floor']});
+    const gl=document.createElement('canvas').getContext('webgl',{xrCompatible:true,alpha:true,antialias:true});
+    xr.updateRenderState({baseLayer:new XRWebGLLayer(xr,gl)});
+    const ref=await xr.requestReferenceSpace('local-floor');
 
-    const vs = `attribute vec3 p;attribute vec2 u;varying vec2 v;uniform mat4 m;void main(){gl_Position=m*vec4(p,1.);v=u;}`;
-    const fs = `precision mediump float;varying vec2 v;uniform sampler2D t;uniform float md;void main(){gl_FragColor=md>.5?vec4(.22,.74,.97,.85):texture2D(t,v);}`;
-    const pr = gl.createProgram();
-    [vs, fs].forEach((s, i) => {
-      const sh = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
-      gl.shaderSource(sh, s); gl.compileShader(sh); gl.attachShader(pr, sh);
-    });
-    gl.linkProgram(pr); gl.useProgram(pr);
+    const vs=`attribute vec3 p;attribute vec3 n;attribute vec2 u;varying vec2 v;varying vec3 wn;uniform mat4 m;uniform mat4 w;void main(){gl_Position=m*vec4(p,1.);v=u;wn=mat3(w)*n;}`;
+    const fs=`precision mediump float;varying vec2 v;varying vec3 wn;uniform sampler2D t;uniform float md;void main(){if(md>.5){vec3 N=normalize(wn);float l=.45+.55*max(dot(N,normalize(vec3(.4,.8,.6))),0.);float r=pow(1.-abs(N.z),2.);gl_FragColor=vec4(mix(vec3(.55,.78,.98)*l,vec3(.95,.98,1.),r*.65)*.78,.78);}else gl_FragColor=texture2D(t,v);}`;
+    const pr=gl.createProgram();
+    [vs,fs].forEach((s,i)=>{const sh=gl.createShader(i?gl.FRAGMENT_SHADER:gl.VERTEX_SHADER);gl.shaderSource(sh,s);gl.compileShader(sh);gl.attachShader(pr,sh);});
+    gl.linkProgram(pr);gl.useProgram(pr);
 
-    // 0.84m x 0.52m floating panel + joint quad
-    const pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pb);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-.42,-.26,0, .42,-.26,0, .42,.26,0, -.42,.26,0]), gl.STATIC_DRAW);
-    const ub = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, ub);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0,1, 1,1, 1,0, 0,0]), gl.STATIC_DRAW);
-    const jb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, jb);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-.008,-.008,0, .008,-.008,0, .008,.008,0, -.008,.008,0]), gl.STATIC_DRAW);
+    const mk=(t,d)=>{const b=gl.createBuffer();gl.bindBuffer(t,b);gl.bufferData(t,d,gl.STATIC_DRAW);return b;};
+    const pb=mk(gl.ARRAY_BUFFER,new Float32Array([-.42,-.26,0,.42,-.26,0,.42,.26,0,-.42,.26,0]));
+    const pn=mk(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,0,0,1,0,0,1]));
+    const ub=mk(gl.ARRAY_BUFFER,new Float32Array([0,1,1,1,1,0,0,0]));
 
-    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ui);
+    // Low-poly smooth shaded sphere & cylinder
+    const spP=[],spI=[];
+    for(let y=0;y<=8;y++)for(let x=0;x<=10;x++){const a=y/8*Math.PI,o=x/10*Math.PI*2;spP.push(-Math.cos(o)*Math.sin(a),Math.cos(a),Math.sin(o)*Math.sin(a));}
+    for(let y=0;y<8;y++)for(let x=0;x<10;x++){const a=y*11+x,c=a+11;spI.push(a,c,a+1,c,c+1,a+1);}
+    const sB=mk(gl.ARRAY_BUFFER,new Float32Array(spP)),sI=mk(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(spI));
 
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    const mul = (A, B) => A.map((_, i) => [0,1,2,3].reduce((s, k) => s + A[k*4 + i%4] * B[(i>>2)*4 + k], 0));
+    const cyP=[],cyI=[];
+    for(let y=0;y<=1;y++)for(let x=0;x<=8;x++){const o=x/8*Math.PI*2;cyP.push(Math.cos(o),y-.5,Math.sin(o));}
+    for(let x=0;x<8;x++){const c=x+9;cyI.push(x,c,x+1,c,c+1,x+1);}
+    const cB=mk(gl.ARRAY_BUFFER,new Float32Array(cyP)),cI=mk(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(cyI));
 
-    xr.requestAnimationFrame(function frame(t, f) {
-      xr.requestAnimationFrame(frame);
-      const pose = f.getViewerPose(ref); if (!pose) return;
-      const ly = xr.renderState.baseLayer; gl.bindFramebuffer(gl.FRAMEBUFFER, ly.framebuffer);
-      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,ui);
 
-      // Panel locked 0.75m ahead at 1.35m height (comfortable arm's reach)
-      const pz = -0.75, py = 1.35;
-      let hov = 0, hit = 0;
+    gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    const mul=(A,B)=>A.map((_,i)=>[0,1,2,3].reduce((s,k)=>s+A[k*4+i%4]*B[(i>>2)*4+k],0));
+    const uM=gl.getUniformLocation(pr,'m'),uW=gl.getUniformLocation(pr,'w'),uMd=gl.getUniformLocation(pr,'md');
 
-      for (const src of xr.inputSources) {
-        const tip = src.hand?.get('index-finger-tip');
-        if (tip) {
-          const jp = f.getJointPose(tip, ref);
-          if (jp) {
-            const { x, y, z } = jp.transform.position;
-            if (Math.abs(x) < 0.20 && Math.abs(y - (py - 0.08)) < 0.10 && Math.abs(z - pz) < 0.14) hov = 1;
-            if (hov && Math.abs(z - pz) < 0.045) hit = 1;
-          }
+    xr.requestAnimationFrame(function fn(t,f){
+      xr.requestAnimationFrame(fn);
+      const pose=f.getViewerPose(ref);if(!pose)return;
+      const ly=xr.renderState.baseLayer;gl.bindFramebuffer(gl.FRAMEBUFFER,ly.framebuffer);
+      gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+
+      let hov=0,hit=0;const hands=[];
+      for(const src of xr.inputSources){
+        if(!src.hand)continue;
+        const jts=[];for(const sp of src.hand.values()){const jp=f.getJointPose(sp,ref);jts.push(jp?{p:jp.transform.position,r:jp.radius||.008}:null);}
+        hands.push(jts);
+        const tip=jts.at(9),thb=jts.at(4);
+        if(tip){
+          const{x,y,z}=tip.p;
+          if(Math.abs(x-px)<.19&&Math.abs(y-(py-.1))<.09&&Math.abs(z-pz)<.14)hov=1;
+          if(hov&&Math.abs(z-pz)<.045)hit=1;
+          if(thb&&Math.hypot(x-thb.p.x,y-thb.p.y,z-thb.p.z)<.024&&Math.abs(z-pz)<.25&&!hov){px=x;py=y;pz=z-.05;}
         }
       }
+      if(hit&&!wasHit){step++;drawUI(hov,1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,ui);}
+      else if(hov!==wasHit){drawUI(hov,hit);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,ui);}
+      wasHit=hit;
 
-      if (hit && !wasHit) {
-        step++; drawUI(hov, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ui);
-      } else if (hov !== wasHit) {
-        drawUI(hov, hit); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ui);
-      }
-      wasHit = hit;
+      for(const vw of pose.views){
+        const vp=ly.getViewport(vw);gl.viewport(vp.x,vp.y,vp.width,vp.height);
+        const vpM=mul(Array.from(vw.projectionMatrix),Array.from(vw.transform.inverse.matrix));
+        const wP=[1,0,0,0,0,1,0,0,0,0,1,0,px,py,pz,1];
+        gl.uniform1f(uMd,0);gl.uniformMatrix4fv(uW,false,new Float32Array(wP));gl.uniformMatrix4fv(uM,false,new Float32Array(mul(vpM,wP)));
+        gl.bindBuffer(gl.ARRAY_BUFFER,pb);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(0);
+        gl.bindBuffer(gl.ARRAY_BUFFER,pn);gl.vertexAttribPointer(1,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(1);
+        gl.bindBuffer(gl.ARRAY_BUFFER,ub);gl.vertexAttribPointer(2,2,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(2);
+        gl.drawArrays(gl.TRIANGLE_FAN,0,4);
 
-      for (const view of pose.views) {
-        const vp = ly.getViewport(view); gl.viewport(vp.x, vp.y, vp.width, vp.height);
-        const vpM = mul(Array.from(view.projectionMatrix), Array.from(view.transform.inverse.matrix));
-
-        gl.uniform1f(gl.getUniformLocation(pr, 'md'), 0);
-        gl.uniformMatrix4fv(gl.getUniformLocation(pr, 'm'), false, new Float32Array(mul(vpM, [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,py,pz,1])));
-        gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.enableVertexAttribArray(0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, ub); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0); gl.enableVertexAttribArray(1);
-        gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
-
-        gl.uniform1f(gl.getUniformLocation(pr, 'md'), 1);
-        gl.bindBuffer(gl.ARRAY_BUFFER, jb); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-        for (const src of xr.inputSources) {
-          if (!src.hand) continue;
-          for (const j of src.hand.values()) {
-            const jp = f.getJointPose(j, ref); if (!jp) continue;
-            const { x, y, z } = jp.transform.position;
-            gl.uniformMatrix4fv(gl.getUniformLocation(pr, 'm'), false, new Float32Array(mul(vpM, [1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1])));
-            gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
-          }
+        gl.uniform1f(uMd,1);
+        for(const jts of hands){
+          gl.bindBuffer(gl.ARRAY_BUFFER,sB);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,sI);
+          for(const j of jts){if(!j)continue;const r=j.r*1.15,wS=[r,0,0,0,0,r,0,0,0,0,r,0,j.p.x,j.p.y,j.p.z,1];gl.uniformMatrix4fv(uW,false,new Float32Array(wS));gl.uniformMatrix4fv(uM,false,new Float32Array(mul(vpM,wS)));gl.drawElements(gl.TRIANGLES,spI.length,gl.UNSIGNED_SHORT,0);}
+          gl.bindBuffer(gl.ARRAY_BUFFER,cB);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,cI);
+          for(const pr2 of PAIRS){const a=jts.at(pr2.at(0)),c2=jts.at(pr2.at(1));if(!a||!c2)continue;let vx=c2.p.x-a.p.x,vy=c2.p.y-a.p.y,vz=c2.p.z-a.p.z,ln=Math.hypot(vx,vy,vz)||.001;vx/=ln;vy/=ln;vz/=ln;let rx=Math.abs(vx)>.9?0:1,rz=Math.abs(vx)>.9?1:0,ux=vy*rz,uy=vz*rx-vx*rz,uz=-vy*rx,ul=Math.hypot(ux,uy,uz)||1;ux/=ul;uy/=ul;uz/=ul;const r=(a.r+c2.r)*.52,wC=[ux*r,uy*r,uz*r,0,vx*ln,vy*ln,vz*ln,0,(uy*vz-uz*vy)*r,(uz*vx-ux*vz)*r,(ux*vy-uy*vx)*r,0,(a.p.x+c2.p.x)*.5,(a.p.y+c2.p.y)*.5,(a.p.z+c2.p.z)*.5,1];gl.uniformMatrix4fv(uW,false,new Float32Array(wC));gl.uniformMatrix4fv(uM,false,new Float32Array(mul(vpM,wC)));gl.drawElements(gl.TRIANGLES,cyI.length,gl.UNSIGNED_SHORT,0);}
         }
       }
     });
-  } catch (e) {
-    msg.textContent = 'WebXR Error: ' + e.message;
-  }
+  }catch(e){msg.textContent='WebXR Error: '+e.message;}
 };
 </script>
 </body>
