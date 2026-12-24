@@ -2,57 +2,62 @@
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>visionOS Hand Outline</title>
+<title>visionOS Hand Occlusion</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: #111; color: #fff; font-family: -apple-system, sans-serif; overflow: hidden; }
-  video, canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; }
-  #ui { position: fixed; inset: 0; display: grid; place-items: end center; padding-bottom: 32px; pointer-events: none; z-index: 2; }
+  video { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; z-index: 0; }
+  #ui { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 2; }
   #card {
-    width: min(88vw, 440px); padding: 24px 28px; border-radius: 26px; text-align: center;
-    background: rgba(24, 28, 38, 0.85); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px);
-    border: 1px solid rgba(255,255,255,0.2); pointer-events: auto;
+    width: min(86vw, 440px); padding: 28px 30px; border-radius: 28px; text-align: center;
+    background: rgba(24, 28, 38, 0.78); backdrop-filter: blur(32px) saturate(160%); -webkit-backdrop-filter: blur(32px) saturate(160%);
+    border: 1px solid rgba(255,255,255,0.22); pointer-events: auto;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   }
   #btn {
-    margin-top: 14px; padding: 14px 28px; border-radius: 99px; border: none;
-    background: #fff; color: #000; font-size: 15px; font-weight: 600;
+    margin-top: 18px; padding: 16px 32px; border-radius: 99px; border: none;
+    background: #fff; color: #000; font-size: 16px; font-weight: 600; transition: transform 0.15s, background 0.15s;
   }
-  #btn.hover { transform: scale(1.06); background: #38bdf8; color: #fff; }
+  #btn.hover { transform: scale(1.08); background: #38bdf8; color: #fff; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 3; }
   #cursor {
-    position: fixed; width: 20px; height: 20px; border-radius: 50%;
-    border: 2px solid rgba(255,255,255,0.85); background: rgba(255, 255, 255, 0.2);
-    transform: translate(-50%, -50%); pointer-events: none; z-index: 3; display: none;
+    position: fixed; width: 22px; height: 22px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.85); background: rgba(255, 255, 255, 0.22);
+    transform: translate(-50%, -50%); pointer-events: none; z-index: 4; display: none;
   }
-  #cursor.pinch { background: rgba(52, 211, 153, 0.85); border-color: #34d399; transform: translate(-50%, -50%) scale(0.7); }
+  #cursor.pinch { background: rgba(52, 211, 153, 0.9); border-color: #34d399; transform: translate(-50%, -50%) scale(0.7); }
 </style>
 </head>
 <body>
   <video id="v" autoplay playsinline muted></video>
-  <canvas id="c"></canvas>
-  <div id="cursor"></div>
   <div id="ui">
     <div id="card">
-      <div id="tag" style="font-size:11px;opacity:0.65;letter-spacing:1px">VISIONOS SPATIAL HAND</div>
-      <h1 id="title" style="margin:6px 0;font-size:22px">Hand Outline Tracking</h1>
-      <p id="desc" style="font-size:14px;opacity:0.85">Loading Hand AI...</p>
+      <div id="tag" style="font-size:11px;opacity:0.65;letter-spacing:1px">VISIONOS HAND OCCLUSION</div>
+      <h1 id="title" style="margin:8px 0;font-size:24px">Hand Over UI</h1>
+      <p id="desc" style="font-size:15px;opacity:0.85">Loading Hand AI...</p>
       <button id="btn">Start Max-FPS Tracking</button>
     </div>
   </div>
+  <canvas id="c"></canvas>
+  <div id="cursor"></div>
 
 <script type="module">
-const v = document.getElementById('v'), c = document.getElementById('c'), ctx = c.getContext('2d', { desynchronized: true });
+const v = document.getElementById('v'), c = document.getElementById('c');
+const ctx = c.getContext('2d', { desynchronized: true });
+const mask = document.createElement('canvas');
+const mctx = mask.getContext('2d');
+
 const btn = document.getElementById('btn'), cursor = document.getElementById('cursor');
 const title = document.getElementById('title'), desc = document.getElementById('desc'), tag = document.getElementById('tag');
 
-// Finger chains for smooth silhouette outline
 const FINGERS = '0-1-2-3-4,0-5-6-7-8,9-10-11-12,13-14-15-16,0-17-18-19-20'
   .split(',').map(s => s.split('-').map(Number));
 const PALM_LOOP = '0,1,5,9,13,17'.split(',').map(Number);
 
 const steps = new Map();
-steps.set(0, { t: 'Step 1: Spatial Outline', d: 'Hold your hand in front of the back camera. Pinch button to continue.' });
-steps.set(1, { t: 'Step 2: Gaze & Pinch', d: 'Hover your cursor over the button and pinch thumb + index together.' });
-steps.set(2, { t: 'Step 3: Optic ID Ready', d: 'Hand contour calibrated at max FPS! Pinch again to restart.' });
+steps.set(0, { t: 'Step 1: Hand Occlusion', d: 'Move your hand across this frosted window—your real hand stays on top.' });
+steps.set(1, { t: 'Step 2: Gaze & Pinch', d: 'Hover your cursor over this center button and pinch thumb + index.' });
+steps.set(2, { t: 'Step 3: Optic ID Ready', d: 'Spatial hand occlusion calibrated at max FPS! Pinch again to restart.' });
 
 let stepIdx = 0, handLandmarker = null, wasPinching = false, camRunning = false, lastVideoTime = -1;
 
@@ -110,7 +115,7 @@ function advanceStep() {
   stepIdx++;
 }
 
-function mapCoord(nx, ny, vw, vh, sw, sh) {
+function getCoverRect(vw, vh, sw, sh) {
   const videoRatio = vw / vh, screenRatio = sw / sh;
   let drawW = sw, drawH = sh, offX = 0, offY = 0;
   if (videoRatio > screenRatio) {
@@ -118,57 +123,72 @@ function mapCoord(nx, ny, vw, vh, sw, sh) {
   } else {
     drawH = sw / videoRatio; offY = (sh - drawH) / 2;
   }
-  return { x: offX + nx * drawW, y: offY + ny * drawH };
+  return { drawW, drawH, offX, offY };
 }
 
-// Draws a soft, dim glowing silhouette outline around the entire hand using layered capsule strokes
-function drawDimHandOutline(lm, vw, vh, sw, sh) {
-  const wrist = mapCoord(lm.at(0).x, lm.at(0).y, vw, vh, sw, sh);
-  const midMcp = mapCoord(lm.at(9).x, lm.at(9).y, vw, vh, sw, sh);
-  const handScale = Math.hypot(midMcp.x - wrist.x, midMcp.y - wrist.y);
-  const fingerThickness = Math.max(16, handScale * 0.26);
+function mapCoord(nx, ny, rect) {
+  return { x: rect.offX + nx * rect.drawW, y: rect.offY + ny * rect.drawH };
+}
 
-  ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
+// Composites your real camera hand ON TOP of the UI card + adds the dim glowing perimeter outline
+function drawHandOnTopOfUI(landmarksList, vw, vh, sw, sh) {
+  if (mask.width !== sw || mask.height !== sh) { mask.width = sw; mask.height = sh; }
+  const rect = getCoverRect(vw, vh, sw, sh);
 
-  const traceHandVolume = () => {
-    ctx.beginPath();
+  mctx.clearRect(0, 0, sw, sh);
+  mctx.lineJoin = 'round';
+  mctx.lineCap = 'round';
+
+  for (const lm of landmarksList) {
+    const wrist = mapCoord(lm.at(0).x, lm.at(0).y, rect);
+    const midMcp = mapCoord(lm.at(9).x, lm.at(9).y, rect);
+    const handScale = Math.hypot(midMcp.x - wrist.x, midMcp.y - wrist.y);
+    const thick = Math.max(22, handScale * 0.30);
+
+    mctx.beginPath();
     PALM_LOOP.forEach((idx, i) => {
-      const p = mapCoord(lm.at(idx).x, lm.at(idx).y, vw, vh, sw, sh);
-      i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
+      const p = mapCoord(lm.at(idx).x, lm.at(idx).y, rect);
+      i === 0 ? mctx.moveTo(p.x, p.y) : mctx.lineTo(p.x, p.y);
     });
-    ctx.closePath();
+    mctx.closePath();
+    mctx.fillStyle = '#fff';
+    mctx.fill();
+    mctx.strokeStyle = '#fff';
+    mctx.lineWidth = thick * 0.9;
+    mctx.stroke();
 
     for (const chain of FINGERS) {
-      chain.forEach((idx, i) => {
-        const p = mapCoord(lm.at(idx).x, lm.at(idx).y, vw, vh, sw, sh);
-        i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
-      });
+      for (let i = 0; i < chain.length - 1; i++) {
+        const p1 = mapCoord(lm.at(chain.at(i)).x, lm.at(chain.at(i)).y, rect);
+        const p2 = mapCoord(lm.at(chain.at(i + 1)).x, lm.at(chain.at(i + 1)).y, rect);
+        const taper = 1 - (i * 0.13);
+        mctx.beginPath();
+        mctx.moveTo(p1.x, p1.y);
+        mctx.lineTo(p2.x, p2.y);
+        mctx.strokeStyle = '#fff';
+        mctx.lineWidth = thick * taper;
+        mctx.stroke();
+      }
     }
-  };
+  }
 
-  // Pass 1: Outer dim halo
-  traceHandVolume();
-  ctx.strokeStyle = 'rgba(200, 225, 255, 0.14)';
-  ctx.lineWidth = fingerThickness + 10;
-  ctx.stroke();
+  ctx.save();
+  // 1. Draw dim luminous outer glow around the hand silhouette
+  ctx.filter = 'blur(3px)';
+  ctx.globalAlpha = 0.28;
+  const offsets = '-3,0|3,0|0,-3|0,3|-2,-2|2,-2|-2,2|2,2'.split('|').map(s => s.split(',').map(Number));
+  for (const pair of offsets) {
+    ctx.drawImage(mask, pair.at(0), pair.at(1));
+  }
+  ctx.filter = 'none';
+  ctx.globalAlpha = 1.0;
 
-  // Pass 2: Crisp dim rim outline
-  traceHandVolume();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-  ctx.lineWidth = fingerThickness + 3;
-  ctx.stroke();
+  // 2. Stamp solid hand silhouette mask
+  ctx.drawImage(mask, 0, 0);
 
-  // Pass 3: Carve out interior so only the outer perimeter rim remains glowing
-  ctx.globalCompositeOperation = 'destination-out';
-  traceHandVolume();
-  ctx.fillStyle = 'rgba(0, 0, 0, 1)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0, 0, 0, 1)';
-  ctx.lineWidth = fingerThickness - 1;
-  ctx.stroke();
-
+  // 3. Clip the live rear camera video inside the hand mask so your real hand renders ON TOP of the card
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.drawImage(v, rect.offX, rect.offY, rect.drawW, rect.drawH);
   ctx.restore();
 }
 
@@ -176,18 +196,18 @@ function processFrame() {
   const sw = innerWidth, sh = innerHeight;
   if (c.width !== sw || c.height !== sh) { c.width = sw; c.height = sh; }
 
-  // Only run inference when a new camera frame arrives
   if (handLandmarker && v.readyState >= 2 && v.videoWidth > 0 && v.currentTime !== lastVideoTime) {
     lastVideoTime = v.currentTime;
     ctx.clearRect(0, 0, sw, sh);
 
     const res = handLandmarker.detectForVideo(v, performance.now());
     if (res.landmarks && res.landmarks.length > 0) {
-      for (const lm of res.landmarks) drawDimHandOutline(lm, v.videoWidth, v.videoHeight, sw, sh);
+      drawHandOnTopOfUI(res.landmarks, v.videoWidth, v.videoHeight, sw, sh);
 
+      const rect = getCoverRect(v.videoWidth, v.videoHeight, sw, sh);
       const primary = res.landmarks.at(0);
       const thumb = primary.at(4), index = primary.at(8);
-      const curPos = mapCoord(index.x, index.y, v.videoWidth, v.videoHeight, sw, sh);
+      const curPos = mapCoord(index.x, index.y, rect);
 
       cursor.style.display = 'block';
       cursor.style.left = curPos.x + 'px';
