@@ -2,232 +2,88 @@
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>visionOS Hand Occlusion</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: #111; color: #fff; font-family: -apple-system, sans-serif; overflow: hidden; }
-  video { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; z-index: 0; }
-  #ui { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 2; }
-  #card {
-    width: min(86vw, 440px); padding: 28px 30px; border-radius: 28px; text-align: center;
-    background: rgba(24, 28, 38, 0.78); backdrop-filter: blur(32px) saturate(160%); -webkit-backdrop-filter: blur(32px) saturate(160%);
-    border: 1px solid rgba(255,255,255,0.22); pointer-events: auto;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
-  }
-  #btn {
-    margin-top: 18px; padding: 16px 32px; border-radius: 99px; border: none;
-    background: #fff; color: #000; font-size: 16px; font-weight: 600; transition: transform 0.15s, background 0.15s;
-  }
-  #btn.hover { transform: scale(1.08); background: #38bdf8; color: #fff; }
-  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 3; }
-  #cursor {
-    position: fixed; width: 22px; height: 22px; border-radius: 50%;
-    border: 2px solid rgba(255,255,255,0.85); background: rgba(255, 255, 255, 0.22);
-    transform: translate(-50%, -50%); pointer-events: none; z-index: 4; display: none;
-  }
-  #cursor.pinch { background: rgba(52, 211, 153, 0.9); border-color: #34d399; transform: translate(-50%, -50%) scale(0.7); }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#111;color:#fff;font-family:-apple-system,sans-serif;overflow:hidden}
+  video{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;z-index:0}
+  #ui{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;z-index:2}
+  #card{width:min(86vw,420px);padding:26px;border-radius:26px;text-align:center;background:rgba(24,28,38,.78);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);border:1px solid rgba(255,255,255,.22);pointer-events:auto}
+  #btn{margin-top:16px;padding:14px 28px;border-radius:99px;border:none;background:#fff;color:#000;font-size:15px;font-weight:600}
+  #btn.hover{transform:scale(1.06);background:#38bdf8;color:#fff}
+  canvas{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:3}
+  #cur{position:fixed;width:20px;height:20px;border-radius:50%;border:2px solid #fff;background:rgba(255,255,255,.25);transform:translate(-50%,-50%);pointer-events:none;z-index:4;display:none}
+  #cur.pinch{background:#34d399;transform:translate(-50%,-50%) scale(.7)}
 </style>
 </head>
 <body>
   <video id="v" autoplay playsinline muted></video>
-  <div id="ui">
-    <div id="card">
-      <div id="tag" style="font-size:11px;opacity:0.75;letter-spacing:1px">LOADING AI MODEL...</div>
-      <h1 id="title" style="margin:8px 0;font-size:24px">Hand Over UI</h1>
-      <p id="desc" style="font-size:15px;opacity:0.85">Wait for AI Ready, then tap below to start back camera.</p>
-      <button id="btn">Start Back Camera</button>
-    </div>
-  </div>
+  <div id="ui"><div id="card">
+    <div id="tag" style="font-size:11px;opacity:.7;letter-spacing:1px">LOADING AI...</div>
+    <h1 id="t" style="margin:8px 0;font-size:22px">Hand Outline UI</h1>
+    <p id="d" style="font-size:14px;opacity:.85">Wait for AI Ready, then tap below.</p>
+    <button id="btn">Start Back Camera</button>
+  </div></div>
   <canvas id="c"></canvas>
-  <div id="cursor"></div>
-
+  <div id="cur"></div>
 <script type="module">
-const v = document.getElementById('v'), c = document.getElementById('c');
-const ctx = c.getContext('2d');
-const mask = document.createElement('canvas');
-const mctx = mask.getContext('2d');
+const v=document.getElementById('v'),c=document.getElementById('c'),ctx=c.getContext('2d');
+const mk=document.createElement('canvas'),mctx=mk.getContext('2d');
+const btn=document.getElementById('btn'),cur=document.getElementById('cur'),t=document.getElementById('t'),d=document.getElementById('d'),tag=document.getElementById('tag');
+const F='1-2-3-4,5-6-7-8,9-10-11-12,13-14-15-16,17-18-19-20'.split(',').map(s=>s.split('-').map(Number));
+const P='0,1,2,5,9,13,17'.split(',').map(Number),R='0.26,0.23,0.24,0.22,0.19'.split(',').map(Number);
+const S=new Map().set(0,'Step 1: Hand Outline|Hold hand over card to see full outline.').set(1,'Step 2: Gaze & Pinch|Hover cursor on button & pinch thumb + index.').set(2,'Step 3: Optic ID Ready|Calibrated at max FPS! Pinch to restart.');
+let idx=0,hl=null,wasP=false,run=false,lastT=-1;
 
-const btn = document.getElementById('btn'), cursor = document.getElementById('cursor');
-const title = document.getElementById('title'), desc = document.getElementById('desc'), tag = document.getElementById('tag');
+const u1=atob('aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L25wbS9AbWVkaWFwaXBlL3Rhc2tzLXZpc2lvbkAwLjEwLjE0L3Zpc2lvbl9idW5kbGUubWpz');
+const u2=atob('aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L25wbS9AbWVkaWFwaXBlL3Rhc2tzLXZpc2lvbkAwLjEwLjE0L3dhc20=');
+const u3=atob('aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL21lZGlhcGlwZS1tb2RlbHMvaGFuZF9sYW5kbWFya2VyL2hhbmRfbGFuZG1hcmtlci9mbG9hdDE2LzEvaGFuZF9sYW5kbWFya2VyLnRhc2s=');
 
-const FINGERS = '0-1-2-3-4,0-5-6-7-8,9-10-11-12,13-14-15-16,0-17-18-19-20'
-  .split(',').map(s => s.split('-').map(Number));
-const PALM_LOOP = '0,1,5,9,13,17'.split(',').map(Number);
+import(u1).then(async m=>{
+  hl=await m.HandLandmarker.createFromOptions(await m.FilesetResolver.forVisionTasks(u2),{baseOptions:{modelAssetPath:u3,delegate:'CPU'},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.45,minHandPresenceConfidence:.45,minTrackingConfidence:.45});
+  tag.textContent='AI READY';if(!run)d.textContent='Tap below to open back camera.';
+}).catch(e=>{tag.textContent='AI ERROR';d.textContent=e.message;});
 
-const steps = new Map();
-steps.set(0, { t: 'Step 1: Hand Occlusion', d: 'Move your hand across this frosted window—your real hand stays on top.' });
-steps.set(1, { t: 'Step 2: Gaze & Pinch', d: 'Hover your cursor over this center button and pinch thumb + index.' });
-steps.set(2, { t: 'Step 3: Optic ID Ready', d: 'Spatial hand occlusion calibrated! Pinch again to restart.' });
-
-let stepIdx = 0, handLandmarker = null, wasPinching = false, camRunning = false, lastVideoTime = -1;
-
-const bundleUrl = atob('aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L25wbS9AbWVkaWFwaXBlL3Rhc2tzLXZpc2lvbkAwLjEwLjE0L3Zpc2lvbl9idW5kbGUubWpz');
-const wasmUrl   = atob('aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L25wbS9AbWVkaWFwaXBlL3Rhc2tzLXZpc2lvbkAwLjEwLjE0L3dhc20=');
-const modelUrl  = atob('aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL21lZGlhcGlwZS1tb2RlbHMvaGFuZF9sYW5kbWFya2VyL2hhbmRfbGFuZG1hcmtlci9mbG9hdDE2LzEvaGFuZF9sYW5kbWFya2VyLnRhc2s=');
-
-import(bundleUrl).then(async mp => {
-  const vision = await mp.FilesetResolver.forVisionTasks(wasmUrl);
-  handLandmarker = await mp.HandLandmarker.createFromOptions(vision, {
-    baseOptions: { modelAssetPath: modelUrl, delegate: 'CPU' },
-    runningMode: 'VIDEO',
-    numHands: 2,
-    minHandDetectionConfidence: 0.45,
-    minHandPresenceConfidence: 0.45,
-    minTrackingConfidence: 0.45
-  });
-  tag.textContent = 'AI READY • TAP TO START';
-  if (!camRunning) desc.textContent = 'Hand AI loaded! Tap below to open back camera.';
-}).catch(err => {
-  tag.textContent = 'AI LOAD ERROR';
-  desc.textContent = err.message;
-});
-
-btn.onclick = () => {
-  if (!camRunning) {
-    btn.textContent = 'Opening Camera...';
-    navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: 'environment',
-        width: { ideal: 640 },
-        height: { ideal: 480 },
-        frameRate: { ideal: 60 }
-      },
-      audio: false
-    }).then(stream => {
-      v.srcObject = stream;
-      v.play();
-      camRunning = true;
-      advanceStep();
-      requestAnimationFrame(loop);
-    }).catch(err => {
-      desc.textContent = 'Camera Error: ' + err.name + ' - ' + err.message;
-      btn.textContent = 'Retry';
-    });
-  } else {
-    advanceStep();
-  }
+btn.onclick=()=>{
+  if(run)return next();
+  navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:640},height:{ideal:480},frameRate:{ideal:60}},audio:false}).then(s=>{v.srcObject=s;v.play();run=true;next();requestAnimationFrame(loop);}).catch(e=>{d.textContent=e.message;});
 };
 
-function advanceStep() {
-  const item = steps.get(stepIdx % steps.size);
-  tag.textContent = 'STEP ' + ((stepIdx % steps.size) + 1) + ' OF ' + steps.size;
-  title.textContent = item.t;
-  desc.textContent = item.d;
-  btn.textContent = 'Pinch Here for Next →';
-  stepIdx++;
+function next(){
+  const p=S.get(idx%3).split('|');tag.textContent='STEP '+((idx%3)+1)+' OF 3';t.textContent=p.at(0);d.textContent=p.at(1);btn.textContent='Pinch Here →';idx++;
 }
 
-function getCoverRect(vw, vh, sw, sh) {
-  const videoRatio = vw / vh, screenRatio = sw / sh;
-  let drawW = sw, drawH = sh, offX = 0, offY = 0;
-  if (videoRatio > screenRatio) {
-    drawW = sh * videoRatio; offX = (sw - drawW) / 2;
-  } else {
-    drawH = sw / videoRatio; offY = (sh - drawH) / 2;
-  }
-  return { drawW, drawH, offX, offY };
+function map(nx,ny,vw,vh,sw,sh){
+  const vr=vw/vh,sr=sw/sh;let dw=sw,dh=sh,ox=0,oy=0;
+  if(vr>sr){dw=sh*vr;ox=(sw-dw)/2;}else{dh=sw/vr;oy=(sh-dh)/2;}
+  return{x:ox+nx*dw,y:oy+ny*dh};
 }
 
-function mapCoord(nx, ny, rect) {
-  return { x: rect.offX + nx * rect.drawW, y: rect.offY + ny * rect.drawH };
-}
-
-function buildHandMask(landmarksList, rect, sw, sh, extraPad) {
-  if (mask.width !== sw || mask.height !== sh) { mask.width = sw; mask.height = sh; }
-  mctx.clearRect(0, 0, sw, sh);
-  mctx.lineJoin = 'round';
-  mctx.lineCap = 'round';
-  mctx.fillStyle = '#fff';
-  mctx.strokeStyle = '#fff';
-
-  for (const lm of landmarksList) {
-    const wrist = mapCoord(lm.at(0).x, lm.at(0).y, rect);
-    const midMcp = mapCoord(lm.at(9).x, lm.at(9).y, rect);
-    const handScale = Math.hypot(midMcp.x - wrist.x, midMcp.y - wrist.y);
-    const thick = Math.max(22, handScale * 0.30) + extraPad;
-
-    mctx.beginPath();
-    PALM_LOOP.forEach((idx, i) => {
-      const p = mapCoord(lm.at(idx).x, lm.at(idx).y, rect);
-      i === 0 ? mctx.moveTo(p.x, p.y) : mctx.lineTo(p.x, p.y);
-    });
-    mctx.closePath();
-    mctx.fill();
-    mctx.lineWidth = thick * 0.9;
-    mctx.stroke();
-
-    for (const chain of FINGERS) {
-      for (let i = 0; i < chain.length - 1; i++) {
-        const p1 = mapCoord(lm.at(chain.at(i)).x, lm.at(chain.at(i)).y, rect);
-        const p2 = mapCoord(lm.at(chain.at(i + 1)).x, lm.at(chain.at(i + 1)).y, rect);
-        const taper = 1 - (i * 0.13);
-        mctx.beginPath();
-        mctx.moveTo(p1.x, p1.y);
-        mctx.lineTo(p2.x, p2.y);
-        mctx.lineWidth = thick * taper;
-        mctx.stroke();
-      }
-    }
+function drawMask(list,vw,vh,sw,sh,pad){
+  if(mk.width!==sw||mk.height!==sh){mk.width=sw;mk.height=sh;}
+  mctx.clearRect(0,0,sw,sh);mctx.lineJoin=mctx.lineCap='round';mctx.fillStyle=mctx.strokeStyle='#fff';
+  for(const lm of list){
+    const p5=map(lm.at(5).x,lm.at(5).y,vw,vh,sw,sh),p17=map(lm.at(17).x,lm.at(17).y,vw,vh,sw,sh),p0=map(lm.at(0).x,lm.at(0).y,vw,vh,sw,sh),p2=map(lm.at(2).x,lm.at(2).y,vw,vh,sw,sh);
+    const pw=Math.max(Math.hypot(p17.x-p5.x,p17.y-p5.y),Math.hypot(p5.x-p0.x,p5.y-p0.y)*.78,70);
+    mctx.beginPath();P.forEach((k,i)=>{const p=map(lm.at(k).x,lm.at(k).y,vw,vh,sw,sh);i?mctx.lineTo(p.x,p.y):mctx.moveTo(p.x,p.y);});mctx.closePath();mctx.fill();mctx.lineWidth=pw*.24+pad;mctx.stroke();
+    mctx.beginPath();mctx.moveTo(p0.x,p0.y);mctx.lineTo(p2.x,p2.y);mctx.lineTo(p5.x,p5.y);mctx.closePath();mctx.fill();
+    F.forEach((ch,fi)=>{const bt=pw*R.at(fi);for(let i=0;i<3;i++){const a=map(lm.at(ch.at(i)).x,lm.at(ch.at(i)).y,vw,vh,sw,sh),b=map(lm.at(ch.at(i+1)).x,lm.at(ch.at(i+1)).y,vw,vh,sw,sh);mctx.beginPath();mctx.moveTo(a.x,a.y);mctx.lineTo(b.x,b.y);mctx.lineWidth=Math.max(10,bt*(1-i*.14))+pad;mctx.stroke();}});
   }
 }
 
-function drawHandOnTopOfUI(landmarksList, vw, vh, sw, sh) {
-  const rect = getCoverRect(vw, vh, sw, sh);
-
-  // 1. Draw slightly expanded hand mask for the dim outer glow
-  buildHandMask(landmarksList, rect, sw, sh, 8);
-  ctx.save();
-  ctx.globalAlpha = 0.24;
-  ctx.drawImage(mask, 0, 0);
-
-  // 2. Clip real camera hand on top of the UI card using exact-size hand mask
-  buildHandMask(landmarksList, rect, sw, sh, 0);
-  ctx.globalAlpha = 1.0;
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.drawImage(mask, 0, 0);
-  ctx.globalCompositeOperation = 'source-in';
-  ctx.drawImage(v, rect.offX, rect.offY, rect.drawW, rect.drawH);
-  ctx.restore();
-}
-
-function loop() {
-  const sw = innerWidth, sh = innerHeight;
-  if (c.width !== sw || c.height !== sh) { c.width = sw; c.height = sh; }
-
-  if (handLandmarker && v.readyState >= 2 && v.videoWidth > 0 && v.currentTime !== lastVideoTime) {
-    lastVideoTime = v.currentTime;
-    ctx.clearRect(0, 0, sw, sh);
-
-    try {
-      const res = handLandmarker.detectForVideo(v, performance.now());
-      if (res.landmarks && res.landmarks.length > 0) {
-        tag.textContent = 'TRACKING ' + res.landmarks.length + ' HAND(S)';
-        drawHandOnTopOfUI(res.landmarks, v.videoWidth, v.videoHeight, sw, sh);
-
-        const rect = getCoverRect(v.videoWidth, v.videoHeight, sw, sh);
-        const primary = res.landmarks.at(0);
-        const thumb = primary.at(4), index = primary.at(8);
-        const curPos = mapCoord(index.x, index.y, rect);
-
-        cursor.style.display = 'block';
-        cursor.style.left = curPos.x + 'px';
-        cursor.style.top = curPos.y + 'px';
-
-        const isPinching = Math.hypot(thumb.x - index.x, thumb.y - index.y) < 0.055;
-        cursor.classList.toggle('pinch', isPinching);
-
-        const r = btn.getBoundingClientRect();
-        const hovering = curPos.x >= r.left && curPos.x <= r.right && curPos.y >= r.top && curPos.y <= r.bottom;
-        btn.classList.toggle('hover', hovering);
-        if (hovering && isPinching && !wasPinching) advanceStep();
-        wasPinching = isPinching;
-      } else {
-        tag.textContent = 'SCANNING FOR HANDS...';
-        cursor.style.display = 'none';
-      }
-    } catch (e) {
-      tag.textContent = 'TRACK ERR: ' + e.message;
-    }
+function loop(){
+  const sw=innerWidth,sh=innerHeight;if(c.width!==sw||c.height!==sh){c.width=sw;c.height=sh;}
+  if(hl&&v.readyState>=2&&v.videoWidth>0&&v.currentTime!==lastT){
+    lastT=v.currentTime;ctx.clearRect(0,0,sw,sh);
+    const res=hl.detectForVideo(v,performance.now());
+    if(res.landmarks&&res.landmarks.length){
+      drawMask(res.landmarks,v.videoWidth,v.videoHeight,sw,sh,7);ctx.save();ctx.globalAlpha=.34;ctx.drawImage(mk,0,0);
+      drawMask(res.landmarks,v.videoWidth,v.videoHeight,sw,sh,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='destination-out';ctx.drawImage(mk,0,0);ctx.restore();
+      const lm=res.landmarks.at(0),th=lm.at(4),ix=lm.at(8),cp=map(ix.x,ix.y,v.videoWidth,v.videoHeight,sw,sh);
+      cur.style.display='block';cur.style.left=cp.x+'px';cur.style.top=cp.y+'px';
+      const pinch=Math.hypot(th.x-ix.x,th.y-ix.y)<.055;cur.classList.toggle('pinch',pinch);
+      const r=btn.getBoundingClientRect(),hov=cp.x>=r.left&&cp.x<=r.right&&cp.y>=r.top&&cp.y<=r.bottom;
+      btn.classList.toggle('hover',hov);if(hov&&pinch&&!wasP)next();wasP=pinch;
+    }else cur.style.display='none';
   }
   requestAnimationFrame(loop);
 }
