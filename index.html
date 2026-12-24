@@ -1,148 +1,201 @@
 <!DOCTYPE html>
 <html>
-<body style="margin:0;background:#0a0a0c;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh">
-  <button id="b" style="padding:18px 34px;font-size:18px;font-weight:bold;border-radius:99px;border:none;background:#fff;color:#000">Enter Quest 3 visionOS</button>
-  <p id="msg" style="position:fixed;bottom:20px;opacity:.75"></p>
+<body style="margin:0;background:radial-gradient(circle at center,#051c0c 0%,#010602 100%);color:#fff;font-family:-apple-system,sans-serif;display:grid;place-items:center;height:100vh">
+  <button id="b" style="padding:18px 34px;font-size:18px;font-weight:bold;border-radius:99px;border:1px solid #107c10;background:#0a2912;color:#fff">Enter Xbox VR</button>
+  <p id="msg" style="position:fixed;bottom:24px;opacity:.75;font-size:14px"></p>
 <script>
-const S='STEP 1 OF 5 • DISPLAYS|Align Displays|Hold top button until lenses align.|STEP 2 OF 5 • HANDS|Set Up Hands|Put controllers down & hold hands up.|STEP 3 OF 5 • EYES|Set Up Eyes|Look & push button to calibrate.|STEP 4 OF 5 • OPTIC ID|Set Up Optic ID|Look straight ahead to enroll iris.|STEP 5 OF 5 • PERSONA|Capture Persona|Setup complete! Push to restart.'.split('|');
-const PAIRS='0-1,1-2,2-3,3-4,0-5,5-6,6-7,7-8,8-9,0-10,10-11,11-12,12-13,13-14,0-15,15-16,16-17,17-18,18-19,0-20,20-21,21-22,22-23,23-24,6-11,11-16,16-21'.split(',').map(s=>s.split('-').map(Number));
-let step=0,wasHit=0,px=0,py=1.35,pz=-0.72;
+// 1. Render crisp "Xbox Virtual Reality" label onto a transparent canvas texture
+const txtCv = Object.assign(document.createElement('canvas'), {width: 1024, height: 192});
+const tctx = txtCv.getContext('2d');
+tctx.font = '600 54px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+tctx.textAlign = 'center';
+tctx.textBaseline = 'middle';
+tctx.shadowColor = '#107c10';
+tctx.shadowBlur = 18;
+tctx.fillStyle = '#e6ffe8';
+tctx.fillText('Xbox Virtual Reality', 512, 96);
 
-const ui=Object.assign(document.createElement('canvas'),{width:1024,height:640}),ctx=ui.getContext('2d');
-function drawUI(hov,prs){
-  const i=(step%5)*3;
-  ctx.clearRect(0,0,1024,640);
-  ctx.fillStyle='rgba(255,255,255,0.68)';ctx.font='bold 22px sans-serif';ctx.textAlign='center';
-  ctx.fillText(S.at(i),512,92);
-  ctx.fillStyle='#fff';ctx.font='bold 56px sans-serif';
-  ctx.fillText(S.at(i+1),512,182);
-  ctx.fillStyle='rgba(255,255,255,0.88)';ctx.font='30px sans-serif';
-  ctx.fillText(S.at(i+2),512,265);
-  for(let d=0;d<5;d++){ctx.fillStyle=d===(step%5)?'#fff':'rgba(255,255,255,0.28)';ctx.beginPath();ctx.arc(452+d*30,355,7,0,Math.PI*2);ctx.fill();}
-  ctx.fillStyle=prs?'#34d399':(hov?'#38bdf8':'#ffffff');
-  ctx.beginPath();ctx.arc(357,460,45,Math.PI/2,Math.PI*1.5);ctx.arc(667,460,45,-Math.PI/2,Math.PI/2);ctx.closePath();ctx.fill();
-  ctx.fillStyle=hov&&!prs?'#fff':'#000';ctx.font='bold 32px sans-serif';
-  ctx.fillText((step%5)===4?'Restart ↺':'Push Next →',512,471);
-}
-drawUI(0,0);
-
-// Build true 3D rounded-rectangle mesh (no black corners possible)
-function makeRoundedPanel(w,h,r,seg){
-  const hw=w/2-r,hh=h/2-r,pos=[0,0,0],uv=[0.5,0.5],idx=[];
-  const cs=[[hw,hh,0],[-hw,hh,Math.PI/2],[-hw,-hh,Math.PI],[hw,-hh,1.5*Math.PI]];
-  for(const [cx,cy,sa] of cs){
-    for(let i=0;i<=seg;i++){
-      const a=sa+(i/seg)*(Math.PI/2),x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r;
-      pos.push(x,y,0);uv.push(x/w+0.5,0.5-y/h);
+// 2. Build high-res 3D sphere for the spinning Xbox orb
+function makeSphere(lat, lon) {
+  const pos = [], nrm = [], idx = [];
+  for (let y = 0; y <= lat; y++) {
+    const v = y / lat, phi = v * Math.PI;
+    for (let x = 0; x <= lon; x++) {
+      const u = x / lon, th = u * Math.PI * 2;
+      const nx = -Math.cos(th) * Math.sin(phi), ny = Math.cos(phi), nz = Math.sin(th) * Math.sin(phi);
+      pos.push(nx, ny, nz); nrm.push(nx, ny, nz);
     }
   }
-  const n=(pos.length/3)-1;
-  for(let i=1;i<=n;i++)idx.push(0,i,i===n?1:i+1);
-  return{pos:new Float32Array(pos),uv:new Float32Array(uv),idx:new Uint16Array(idx)};
+  for (let y = 0; y < lat; y++) {
+    for (let x = 0; x < lon; x++) {
+      const a = y * (lon + 1) + x, b = a + lon + 1;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  return { pos: new Float32Array(pos), nrm: new Float32Array(nrm), idx: new Uint16Array(idx) };
 }
 
-b.onclick=async()=>{
-  if(!navigator.xr){msg.textContent='Open in Meta Quest Browser over HTTPS.';return;}
-  try{
-    const xr=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['hand-tracking','local-floor']});
-    const gl=document.createElement('canvas').getContext('webgl',{xrCompatible:true,alpha:true,antialias:true});
-    xr.updateRenderState({baseLayer:new XRWebGLLayer(xr,gl)});
-    const ref=await xr.requestReferenceSpace('local-floor');
+b.onclick = async () => {
+  if (!navigator.xr) { msg.textContent = 'Open in Meta Quest Browser over HTTPS.'; return; }
+  try {
+    const xr = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+    const gl = document.createElement('canvas').getContext('webgl', { xrCompatible: true, antialias: true });
+    xr.updateRenderState({ baseLayer: new XRWebGLLayer(xr, gl) });
+    const ref = await xr.requestReferenceSpace('local-floor');
 
-    const vs=`attribute vec3 p;attribute vec3 n;attribute vec2 u;varying vec2 v;varying vec3 wn;uniform mat4 m;uniform mat4 w;void main(){gl_Position=m*vec4(p,1.);v=u;wn=mat3(w)*n;}`;
-    const fs=`precision mediump float;varying vec2 v;varying vec3 wn;uniform sampler2D t;uniform float md;
-    float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-    void main(){
-      if(md>0.5){
-        vec3 N=normalize(wn);
-        float lit=0.45+0.55*max(dot(N,normalize(vec3(0.4,0.8,0.6))),0.0);
-        float rim=pow(1.0-abs(N.z),2.0);
-        gl_FragColor=vec4(mix(vec3(0.55,0.80,1.0)*lit,vec3(1.0),rim*0.7),0.82);
-      }else{
-        vec4 txt=texture2D(t,v);
-        float grain=(hash(floor(v*260.0))-0.5)*0.06;
-        vec2 e=abs(v-0.5)*2.0;
-        float rim=smoothstep(0.86,1.0,max(e.x,e.y));
-        vec3 glass=vec3(0.14,0.17,0.24)+grain+vec3(0.28)*rim;
-        gl_FragColor=vec4(mix(glass,txt.rgb,txt.a),max(0.68,txt.a));
+    // Mode 0: Dark Green 360° Sky Sphere | Mode 1: 3D Xbox Sphere | Mode 2: Billboarding Text
+    const vs = `
+      attribute vec3 p;
+      attribute vec3 n;
+      attribute vec2 u;
+      varying vec3 vN;
+      varying vec3 vL;
+      varying vec2 vU;
+      uniform mat4 m;
+      uniform mat4 w;
+      void main() {
+        gl_Position = m * vec4(p, 1.0);
+        vL = p;
+        vN = mat3(w) * n;
+        vU = u;
       }
-    }`;
-    const pr=gl.createProgram();
-    [vs,fs].forEach((s,i)=>{const sh=gl.createShader(i?gl.FRAGMENT_SHADER:gl.VERTEX_SHADER);gl.shaderSource(sh,s);gl.compileShader(sh);gl.attachShader(pr,sh);});
-    gl.linkProgram(pr);gl.useProgram(pr);
+    `;
+    const fs = `
+      precision highp float;
+      varying vec3 vN;
+      varying vec3 vL;
+      varying vec2 vU;
+      uniform sampler2D tex;
+      uniform float mode;
+      void main() {
+        if (mode < 0.5) {
+          // Very dark green 360° radial gradient dome
+          float h = clamp(vL.y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 topCol = vec3(0.004, 0.022, 0.008);
+          vec3 midCol = vec3(0.015, 0.075, 0.028);
+          vec3 botCol = vec3(0.002, 0.012, 0.004);
+          vec3 sky = h > 0.5 ? mix(midCol, topCol, (h - 0.5) * 2.0) : mix(botCol, midCol, h * 2.0);
+          gl_FragColor = vec4(sky, 1.0);
+        } else if (mode < 1.5) {
+          // 3D Xbox Orb: Metallic silver body + glowing green curved "X" bands
+          vec3 N = normalize(vN);
+          vec3 L = normalize(vL);
+          // Curved Xbox "X" arms wrapping across front & back of the sphere
+          float arm1 = abs(L.x * 0.88 - L.y * 0.72 + L.z * 0.18 * sin(L.y * 2.2));
+          float arm2 = abs(L.x * 0.88 + L.y * 0.72 - L.z * 0.18 * sin(L.y * 2.2));
+          float topCap = smoothstep(0.55, 0.85, L.y);
+          float xMask = 1.0 - smoothstep(0.11, 0.16, min(arm1, arm2) + topCap * 0.12);
 
-    const mk=(t,d)=>{const b=gl.createBuffer();gl.bindBuffer(t,b);gl.bufferData(t,d,gl.STATIC_DRAW);return b;};
-    const pnl=makeRoundedPanel(0.84,0.52,0.065,12);
-    const pP=mk(gl.ARRAY_BUFFER,pnl.pos),pU=mk(gl.ARRAY_BUFFER,pnl.uv),pI=mk(gl.ELEMENT_ARRAY_BUFFER,pnl.idx);
+          float diff = 0.25 + 0.75 * max(dot(N, normalize(vec3(0.5, 0.8, 0.7))), 0.0);
+          float spec = pow(max(dot(reflect(-normalize(vec3(0.5, 0.8, 0.7)), N), vec3(0.0, 0.0, 1.0)), 0.0), 28.0);
+          float rim = pow(1.0 - abs(N.z), 2.5);
 
-    const spP=[],spI=[];
-    for(let y=0;y<=8;y++)for(let x=0;x<=10;x++){const a=y/8*Math.PI,o=x/10*Math.PI*2;spP.push(-Math.cos(o)*Math.sin(a),Math.cos(a),Math.sin(o)*Math.sin(a));}
-    for(let y=0;y<8;y++)for(let x=0;x<10;x++){const a=y*11+x,c=a+11;spI.push(a,c,a+1,c,c+1,a+1);}
-    const sB=mk(gl.ARRAY_BUFFER,new Float32Array(spP)),sI=mk(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(spI));
-
-    const cyP=[],cyI=[];
-    for(let y=0;y<=1;y++)for(let x=0;x<=8;x++){const o=x/8*Math.PI*2;cyP.push(Math.cos(o),y-.5,Math.sin(o));}
-    for(let x=0;x<8;x++){const c=x+9;cyI.push(x,c,x+1,c,c+1,x+1);}
-    const cB=mk(gl.ARRAY_BUFFER,new Float32Array(cyP)),cI=mk(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(cyI));
-
-    const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,ui);
-
-    gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-    const mul=(A,B)=>A.map((_,i)=>[0,1,2,3].reduce((s,k)=>s+A[k*4+i%4]*B[(i>>2)*4+k],0));
-    const uM=gl.getUniformLocation(pr,'m'),uW=gl.getUniformLocation(pr,'w'),uMd=gl.getUniformLocation(pr,'md');
-
-    xr.requestAnimationFrame(function fn(t,f){
-      xr.requestAnimationFrame(fn);
-      const pose=f.getViewerPose(ref);if(!pose)return;
-      const ly=xr.renderState.baseLayer;gl.bindFramebuffer(gl.FRAMEBUFFER,ly.framebuffer);
-      gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-
-      let hov=0,hit=0;const hands=[];
-      for(const src of xr.inputSources){
-        if(!src.hand)continue;
-        const jts=[];
-        for(const sp of src.hand.values()){const jp=f.getJointPose(sp,ref);jts.push(jp?{p:jp.transform.position,r:jp.radius||0.008}:null);}
-        hands.push(jts);
-        const tip=jts.at(9),thb=jts.at(4);
-        if(tip){
-          const{x,y,z}=tip.p;
-          if(Math.abs(x-px)<0.19&&Math.abs(y-(py-0.11))<0.09&&Math.abs(z-pz)<0.14)hov=1;
-          if(hov&&Math.abs(z-pz)<0.045)hit=1;
-          if(thb&&Math.hypot(x-thb.p.x,y-thb.p.y,z-thb.p.z)<0.025&&Math.abs(z-pz)<0.25&&!hov){px=x;py=y;pz=z-0.05;}
+          vec3 silver = vec3(0.58, 0.62, 0.60) * diff + vec3(0.45) * spec + vec3(0.06, 0.28, 0.09) * rim;
+          vec3 xboxGreen = vec3(0.08, 0.85, 0.16) * (0.75 + 0.35 * diff) + vec3(0.15, 0.95, 0.25) * 0.35;
+          gl_FragColor = vec4(mix(silver, xboxGreen, xMask), 1.0);
+        } else {
+          // Small "Xbox Virtual Reality" billboard text
+          gl_FragColor = texture2D(tex, vU);
         }
       }
-      if(hit&&!wasHit){step++;drawUI(hov,1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,ui);}
-      else if(hov!==wasHit){drawUI(hov,hit);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,ui);}
-      wasHit=hit;
+    `;
 
-      for(const vw of pose.views){
-        const vp=ly.getViewport(vw);gl.viewport(vp.x,vp.y,vp.width,vp.height);
-        const vpM=mul(Array.from(vw.projectionMatrix),Array.from(vw.transform.inverse.matrix));
-        const wP=[1,0,0,0,0,1,0,0,0,0,1,0,px,py,pz,1];
+    const pr = gl.createProgram();
+    [vs, fs].forEach((s, i) => {
+      const sh = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
+      gl.shaderSource(sh, s); gl.compileShader(sh); gl.attachShader(pr, sh);
+    });
+    gl.linkProgram(pr); gl.useProgram(pr);
 
-        gl.uniform1f(uMd,0);gl.uniformMatrix4fv(uW,false,new Float32Array(wP));gl.uniformMatrix4fv(uM,false,new Float32Array(mul(vpM,wP)));
-        gl.bindBuffer(gl.ARRAY_BUFFER,pP);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(0);
-        gl.disableVertexAttribArray(1);gl.vertexAttrib3f(1,0,0,1);
-        gl.bindBuffer(gl.ARRAY_BUFFER,pU);gl.vertexAttribPointer(2,2,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(2);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,pI);
-        gl.drawElements(gl.TRIANGLES,pnl.idx.length,gl.UNSIGNED_SHORT,0);
+    const mk = (t, d) => { const buf = gl.createBuffer(); gl.bindBuffer(t, buf); gl.bufferData(t, d, gl.STATIC_DRAW); return buf; };
+    const sph = makeSphere(32, 48);
+    const sP = mk(gl.ARRAY_BUFFER, sph.pos), sN = mk(gl.ARRAY_BUFFER, sph.nrm), sI = mk(gl.ELEMENT_ARRAY_BUFFER, sph.idx);
 
-        gl.uniform1f(uMd,1);gl.disableVertexAttribArray(2);
-        for(const jts of hands){
-          gl.bindBuffer(gl.ARRAY_BUFFER,sB);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(1);
-          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,sI);
-          for(const j of jts){if(!j)continue;const r=j.r*1.15,wS=[r,0,0,0,0,r,0,0,0,0,r,0,j.p.x,j.p.y,j.p.z,1];gl.uniformMatrix4fv(uW,false,new Float32Array(wS));gl.uniformMatrix4fv(uM,false,new Float32Array(mul(vpM,wS)));gl.drawElements(gl.TRIANGLES,spI.length,gl.UNSIGNED_SHORT,0);}
-          gl.bindBuffer(gl.ARRAY_BUFFER,cB);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,0,0);
-          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,cI);
-          for(const pr2 of PAIRS){const a=jts.at(pr2.at(0)),c2=jts.at(pr2.at(1));if(!a||!c2)continue;let vx=c2.p.x-a.p.x,vy=c2.p.y-a.p.y,vz=c2.p.z-a.p.z,ln=Math.hypot(vx,vy,vz)||0.001;vx/=ln;vy/=ln;vz/=ln;let rx=Math.abs(vx)>0.9?0:1,rz=Math.abs(vx)>0.9?1:0,ux=vy*rz,uy=vz*rx-vx*rz,uz=-vy*rx,ul=Math.hypot(ux,uy,uz)||1;ux/=ul;uy/=ul;uz/=ul;const r=(a.r+c2.r)*0.52,wC=[ux*r,uy*r,uz*r,0,vx*ln,vy*ln,vz*ln,0,(uy*vz-uz*vy)*r,(uz*vx-ux*vz)*r,(ux*vy-uy*vx)*r,0,(a.p.x+c2.p.x)*0.5,(a.p.y+c2.p.y)*0.5,(a.p.z+c2.p.z)*0.5,1];gl.uniformMatrix4fv(uW,false,new Float32Array(wC));gl.uniformMatrix4fv(uM,false,new Float32Array(mul(vpM,wC)));gl.drawElements(gl.TRIANGLES,cyI.length,gl.UNSIGNED_SHORT,0);}
-        }
+    // Small text quad (0.48m wide x 0.09m tall)
+    const tP = mk(gl.ARRAY_BUFFER, new Float32Array([-.24,-.045,0, .24,-.045,0, .24,.045,0, -.24,.045,0]));
+    const tU = mk(gl.ARRAY_BUFFER, new Float32Array([0,1, 1,1, 1,0, 0,0]));
+
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, txtCv);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    const mul = (A, B) => A.map((_, i) => [0,1,2,3].reduce((s, k) => s + A[k*4 + i%4] * B[(i>>2)*4 + k], 0));
+    const uM = gl.getUniformLocation(pr, 'm'), uW = gl.getUniformLocation(pr, 'w'), uMd = gl.getUniformLocation(pr, 'mode');
+
+    xr.requestAnimationFrame(function frame(t, f) {
+      xr.requestAnimationFrame(frame);
+      const pose = f.getViewerPose(ref); if (!pose) return;
+      const ly = xr.renderState.baseLayer;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, ly.framebuffer);
+      gl.clearColor(0.004, 0.025, 0.008, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      const angle = t * 0.0012;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const orbR = 0.22, orbY = 1.48, orbZ = -1.35;
+
+      // Viewer head position & yaw so the text always billboards directly toward you
+      const hp = pose.transform.position;
+      const dx = hp.x - 0, dz = hp.z - orbZ;
+      const yawToUser = Math.atan2(dx, dz);
+      const cy = Math.cos(yawToUser), sy = Math.sin(yawToUser);
+
+      for (const view of pose.views) {
+        const vp = ly.getViewport(view);
+        gl.viewport(vp.x, vp.y, vp.width, vp.height);
+        const vpM = mul(Array.from(view.projectionMatrix), Array.from(view.transform.inverse.matrix));
+
+        // 1. Dark Green 360° Background Sphere
+        gl.depthMask(false);
+        gl.uniform1f(uMd, 0.0);
+        const wSky = [12,0,0,0, 0,12,0,0, 0,0,12,0, hp.x,hp.y,hp.z,1];
+        gl.uniformMatrix4fv(uW, false, new Float32Array(wSky));
+        gl.uniformMatrix4fv(uM, false, new Float32Array(mul(vpM, wSky)));
+        gl.bindBuffer(gl.ARRAY_BUFFER, sP); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.enableVertexAttribArray(0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, sN); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0); gl.enableVertexAttribArray(1);
+        gl.disableVertexAttribArray(2);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sI);
+        gl.drawElements(gl.TRIANGLES, sph.idx.length, gl.UNSIGNED_SHORT, 0);
+        gl.depthMask(true);
+
+        // 2. Spinning 3D Xbox Sphere Logo
+        gl.uniform1f(uMd, 1.0);
+        const wOrb = [
+          c*orbR, 0, -s*orbR, 0,
+          0, orbR, 0, 0,
+          s*orbR, 0, c*orbR, 0,
+          0, orbY, orbZ, 1
+        ];
+        gl.uniformMatrix4fv(uW, false, new Float32Array(wOrb));
+        gl.uniformMatrix4fv(uM, false, new Float32Array(mul(vpM, wOrb)));
+        gl.drawElements(gl.TRIANGLES, sph.idx.length, gl.UNSIGNED_SHORT, 0);
+
+        // 3. Small "Xbox Virtual Reality" text underneath, always billboarding to face you
+        gl.uniform1f(uMd, 2.0);
+        const wTxt = [
+          cy, 0, -sy, 0,
+          0, 1, 0, 0,
+          sy, 0, cy, 0,
+          0, orbY - 0.30, orbZ, 1
+        ];
+        gl.uniformMatrix4fv(uW, false, new Float32Array(wTxt));
+        gl.uniformMatrix4fv(uM, false, new Float32Array(mul(vpM, wTxt)));
+        gl.bindBuffer(gl.ARRAY_BUFFER, tP); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+        gl.disableVertexAttribArray(1);
+        gl.bindBuffer(gl.ARRAY_BUFFER, tU); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0); gl.enableVertexAttribArray(2);
+        gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
       }
     });
-  }catch(e){msg.textContent='WebXR Error: '+e.message;}
+  } catch (e) {
+    msg.textContent = 'WebXR Error: ' + e.message;
+  }
 };
 </script>
 </body>
