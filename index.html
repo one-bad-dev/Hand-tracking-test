@@ -1,147 +1,93 @@
 <!DOCTYPE html>
 <html>
 <head>
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  body{background:#111;color:#fff;font-family:-apple-system,sans-serif;overflow:hidden}
-  video{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;z-index:0}
-  #ui{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;z-index:2}
-  #card{width:min(86vw,420px);padding:26px;border-radius:26px;text-align:center;background:rgba(24,28,38,.78);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);border:1px solid rgba(255,255,255,.22);pointer-events:auto;box-shadow:0 24px 60px rgba(0,0,0,.45)}
-  #btn{margin-top:16px;padding:14px 28px;border-radius:99px;border:none;background:#fff;color:#000;font-size:15px;font-weight:600}
-  #btn.hover{transform:scale(1.06);background:#38bdf8;color:#fff}
-  canvas{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:3}
-  #cur{position:fixed;width:20px;height:20px;border-radius:50%;border:2px solid #fff;background:rgba(255,255,255,.25);transform:translate(-50%,-50%);pointer-events:none;z-index:4;display:none}
-  #cur.pinch{background:#34d399;transform:translate(-50%,-50%) scale(.7)}
+  body{background:#000;color:#fff;font-family:-apple-system,sans-serif;overflow:hidden}
+  .eye{position:fixed;top:0;bottom:0;overflow:hidden}
+  #eL{left:0;width:100vw}#eR{display:none;left:50vw;width:50vw;border-left:2px solid #000}
+  body.vr #eL{width:50vw}body.vr #eR{display:block}
+  video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .st{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:2}
+  .cd{width:min(84%,380px);padding:22px;border-radius:24px;text-align:center;background:rgba(24,28,38,.78);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);border:1px solid rgba(255,255,255,.22);pointer-events:auto}
+  .btn{margin-top:14px;padding:14px 26px;border-radius:99px;border:none;background:#fff;color:#000;font-size:15px;font-weight:600}
+  .btn.h{background:#38bdf8;color:#fff;transform:scale(1.05)}.btn.p{background:#34d399;transform:scale(.93)}
+  canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+  .cur{position:absolute;width:24px;height:24px;border-radius:50%;border:2px solid #fff;background:rgba(56,189,248,.3);transform:translate(-50%,-50%);pointer-events:none;z-index:4;display:none}
+  .cur.p{background:#34d399;transform:translate(-50%,-50%) scale(.75)}
+  #hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;z-index:9;pointer-events:none}
+  .pl{pointer-events:auto;padding:8px 14px;border-radius:99px;border:1px solid rgba(255,255,255,.25);background:rgba(20,24,32,.75);color:#fff;font-size:12px;font-weight:600}
 </style>
 </head>
 <body>
-  <video id="v" autoplay playsinline muted></video>
-  <div id="ui"><div id="card">
-    <div id="tag" style="font-size:11px;opacity:.75;letter-spacing:1px">LOADING AI...</div>
-    <h1 id="t" style="margin:8px 0;font-size:22px">3D Depth Hand UI</h1>
-    <p id="d" style="font-size:14px;opacity:.85">Wait for AI Ready, then tap below.</p>
-    <button id="btn">Start Back Camera</button>
-  </div></div>
-  <canvas id="c"></canvas>
-  <div id="cur"></div>
+  <div id="hud"><button class="pl" id="rc">⌖ Recenter</button><button class="pl" id="vr">🥽 VR: OFF</button></div>
+  <div class="eye" id="eL"><video id="vL" autoplay playsinline muted></video><div class="st"><div class="cd" id="cL"><div class="tg" style="font-size:11px;opacity:.7">LOADING...</div><h2 class="tt" style="margin:6px 0">360° Hand UI</h2><p class="ds" style="font-size:14px;opacity:.85">Tap below for fullscreen 360°.</p><button class="btn" id="bL">Start 360°</button></div></div><canvas id="gL"></canvas><div class="cur" id="uL"></div></div>
+  <div class="eye" id="eR"><video id="vR" autoplay playsinline muted></video><div class="st"><div class="cd" id="cR"><div class="tg" style="font-size:11px;opacity:.7">LOADING...</div><h2 class="tt" style="margin:6px 0">360° Hand UI</h2><p class="ds" style="font-size:14px;opacity:.85">Tap below for fullscreen 360°.</p><button class="btn" id="bR">Start 360°</button></div></div><canvas id="gR"></canvas><div class="cur" id="uR"></div></div>
 <script type="module">
-const v=document.getElementById('v'),c=document.getElementById('c'),ctx=c.getContext('2d');
-const btn=document.getElementById('btn'),cur=document.getElementById('cur'),t=document.getElementById('t'),d=document.getElementById('d'),tag=document.getElementById('tag');
-const F='1-2-3-4,5-6-7-8,9-10-11-12,13-14-15-16,17-18-19-20'.split(',').map(s=>s.split('-').map(Number));
-const P='0,1,2,5,9,13,17'.split(',').map(Number),R='0.26,0.23,0.24,0.22,0.19'.split(',').map(Number);
-const S=new Map().set(0,'Step 1: 3D Depth Outline|Move hand over card at 40 FPS.').set(1,'Step 2: Gaze & Pinch|Hover cursor on button & pinch thumb + index.').set(2,'Step 3: Optic ID Ready|Calibrated at 40 FPS! Pinch to restart.');
-const STEP_MS=1000/40;
-let idx=0,hl=null,wasP=false,run=false,lastT=-1,lastRun=0,frames=0,fpsTime=0,curFps=0;
-
-window.onerror=(m)=>{tag.textContent='ERR';d.textContent=m;};
+const $=id=>document.getElementById(id),set=(s,t)=>document.querySelectorAll(s).forEach(e=>e.textContent=t);
+const F='1-2-3-4,5-6-7-8,9-10-11-12,13-14-15-16,17-18-19-20'.split(',').map(s=>s.split('-').map(Number)),P='0,1,2,5,9,13,17'.split(',').map(Number);
+const S='Step 1: Direct Push|Push finger cursor onto button.|Step 2: 360° Anchor|Look around 360° in your room.|Step 3: VR 360° Ready|Toggle VR top-right or push to restart.'.split('|');
+let idx=0,hl=null,wasP=0,run=0,vr=0,lastT=-1,lastR=0,bA=null,bB=null,yaw=0,pit=0,hovT=0,lastZ=null;
 
 const u1=atob('aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L25wbS9AbWVkaWFwaXBlL3Rhc2tzLXZpc2lvbkAwLjEwLjE0L3Zpc2lvbl9idW5kbGUubWpz');
 const u2=atob('aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L25wbS9AbWVkaWFwaXBlL3Rhc2tzLXZpc2lvbkAwLjEwLjE0L3dhc20=');
 const u3=atob('aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL21lZGlhcGlwZS1tb2RlbHMvaGFuZF9sYW5kbWFya2VyL2hhbmRfbGFuZG1hcmtlci9mbG9hdDE2LzEvaGFuZF9sYW5kbWFya2VyLnRhc2s=');
 
-import(u1).then(async m=>{
-  hl=await m.HandLandmarker.createFromOptions(await m.FilesetResolver.forVisionTasks(u2),{baseOptions:{modelAssetPath:u3,delegate:'CPU'},runningMode:'VIDEO',numHands:1,minHandDetectionConfidence:.45,minHandPresenceConfidence:.45,minTrackingConfidence:.45});
-  tag.textContent='AI READY • 40 FPS';if(!run)d.textContent='Tap below to open back camera.';
-}).catch(e=>{tag.textContent='AI ERROR';d.textContent=e.message;});
+import(u1).then(async m=>{hl=await m.HandLandmarker.createFromOptions(await m.FilesetResolver.forVisionTasks(u2),{baseOptions:{modelAssetPath:u3,delegate:'CPU'},runningMode:'VIDEO',numHands:1,minHandDetectionConfidence:.45,minHandPresenceConfidence:.45,minTrackingConfidence:.45});set('.tg','AI READY • 40 FPS');});
 
-btn.onclick=()=>{
+$('rc').onclick=()=>{bA=bB=null;yaw=pit=0;};
+$('vr').onclick=()=>{vr=!vr;document.body.classList.toggle('vr',vr);$('vr').textContent=vr?'🥽 VR: ON':'🥽 VR: OFF';document.documentElement.requestFullscreen?.().catch(()=>{});};
+
+const start=()=>{
+  document.documentElement.requestFullscreen?.().catch(()=>{});
   if(run)return next();
-  navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:320},height:{ideal:240},frameRate:{ideal:60}},audio:false}).then(s=>{v.srcObject=s;v.play();run=true;next();requestAnimationFrame(loop);}).catch(e=>{d.textContent=e.message;});
+  const g=()=>window.addEventListener('deviceorientation',e=>{if(bA===null){bA=e.alpha||0;bB=e.beta||0;}let da=(e.alpha||0)-bA;if(da>180)da-=360;if(da<-180)da+=360;yaw=da;pit=(e.beta||0)-bB;});
+  DeviceOrientationEvent.requestPermission?DeviceOrientationEvent.requestPermission().then(r=>r==='granted'&&g()):g();
+  navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:320},height:{ideal:240}},audio:false}).then(s=>{$('vL').srcObject=$('vR').srcObject=s;$('vL').play();$('vR').play();run=1;next();requestAnimationFrame(loop);});
 };
+$('bL').onclick=$('bR').onclick=start;
 
-function next(){
-  const p=S.get(idx%3).split('|');tag.textContent='STEP '+((idx%3)+1)+' OF 3 • '+curFps+' FPS';t.textContent=p.at(0);d.textContent=p.at(1);btn.textContent='Pinch Here →';idx++;
-}
+function next(){const i=(idx%3)*2;set('.tg','STEP '+((idx%3)+1)+' OF 3 • 40 FPS');set('.tt',S.at(i));set('.ds',S.at(i+1));set('.btn','Push Button →');idx++;}
+function map(nx,ny,vw,vh,sw,sh){const r=vw/vh,s=sw/sh;let dw=sw,dh=sh,ox=0,oy=0;r>s?(dw=sh*r,ox=(sw-dw)/2):(dh=sw/r,oy=(sh-dh)/2);return{x:ox+nx*dw,y:oy+ny*dh};}
 
-function map(nx,ny,vw,vh,sw,sh){
-  const vr=vw/vh,sr=sw/sh;let dw=sw,dh=sh,ox=0,oy=0;
-  if(vr>sr){dw=sh*vr;ox=(sw-dw)/2;}else{dh=sw/vr;oy=(sh-dh)/2;}
-  return{x:ox+nx*dw,y:oy+ny*dh};
-}
-
-function strokeHandPass(lm,vw,vh,sw,sh,pw,ox,oy,pad){
-  ctx.beginPath();
-  for(let i=0;i<P.length;i++){
-    const p=map(lm.at(P.at(i)).x,lm.at(P.at(i)).y,vw,vh,sw,sh);
-    if(i===0)ctx.moveTo(p.x+ox,p.y+oy);else ctx.lineTo(p.x+ox,p.y+oy);
-  }
-  ctx.closePath();
-  ctx.lineWidth=pw*0.24+pad;
-  ctx.stroke();
-
-  for(let fi=0;fi<F.length;fi++){
-    const ch=F.at(fi),bt=pw*R.at(fi);
-    for(let i=0;i<3;i++){
-      const zBoost=1-Math.min(0.25,Math.max(-0.25,lm.at(ch.at(i+1)).z*1.5));
-      const a=map(lm.at(ch.at(i)).x,lm.at(ch.at(i)).y,vw,vh,sw,sh);
-      const b=map(lm.at(ch.at(i+1)).x,lm.at(ch.at(i+1)).y,vw,vh,sw,sh);
-      ctx.beginPath();
-      ctx.moveTo(a.x+ox,a.y+oy);
-      ctx.lineTo(b.x+ox,b.y+oy);
-      ctx.lineWidth=Math.max(10,bt*(1-i*0.14)*zBoost)+pad;
-      ctx.stroke();
-    }
-  }
-}
-
-function drawFastHandOutline(lm,vw,vh,sw,sh){
-  const p5=map(lm.at(5).x,lm.at(5).y,vw,vh,sw,sh),p17=map(lm.at(17).x,lm.at(17).y,vw,vh,sw,sh);
-  const p0=map(lm.at(0).x,lm.at(0).y,vw,vh,sw,sh),p2=map(lm.at(2).x,lm.at(2).y,vw,vh,sw,sh);
-  const pw=Math.max(Math.hypot(p17.x-p5.x,p17.y-p5.y),Math.hypot(p5.x-p0.x,p5.y-p0.y)*0.78,70);
-  const dScale=Math.min(1,Math.max(0.15,(pw-65)/220));
-
-  ctx.save();
-  ctx.lineJoin='round';
-  ctx.lineCap='round';
-  ctx.strokeStyle='rgba(0,0,0,'+(0.22+dScale*0.18)+')';
-  strokeHandPass(lm,vw,vh,sw,sh,pw,8+dScale*14,12+dScale*18,6);
-  ctx.strokeStyle='rgba(255,255,255,'+(0.28+dScale*0.26)+')';
-  strokeHandPass(lm,vw,vh,sw,sh,pw,0,0,7);
-
-  ctx.globalCompositeOperation='destination-out';
-  ctx.strokeStyle='rgba(0,0,0,1)';
-  ctx.fillStyle='rgba(0,0,0,1)';
-  strokeHandPass(lm,vw,vh,sw,sh,pw,0,0,0);
-
-  ctx.beginPath();
-  for(let i=0;i<P.length;i++){
-    const p=map(lm.at(P.at(i)).x,lm.at(P.at(i)).y,vw,vh,sw,sh);
-    if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y);
-  }
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.moveTo(p0.x,p0.y);ctx.lineTo(p2.x,p2.y);ctx.lineTo(p5.x,p5.y);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
+function drawHand(ctx,lm,vw,vh,sw,sh,shf){
+  const p5=map(lm.at(5).x,lm.at(5).y,vw,vh,sw,sh),p17=map(lm.at(17).x,lm.at(17).y,vw,vh,sw,sh),pw=Math.max(Math.hypot(p17.x-p5.x,p17.y-p5.y),65);
+  const pass=(ox,oy,pad)=>{
+    ctx.beginPath();P.forEach((k,i)=>{const p=map(lm.at(k).x,lm.at(k).y,vw,vh,sw,sh);i?ctx.lineTo(p.x+ox,p.y+oy):ctx.moveTo(p.x+ox,p.y+oy);});ctx.closePath();ctx.lineWidth=pw*.24+pad;ctx.stroke();
+    F.forEach(ch=>{for(let i=0;i<3;i++){const a=map(lm.at(ch.at(i)).x,lm.at(ch.at(i)).y,vw,vh,sw,sh),b=map(lm.at(ch.at(i+1)).x,lm.at(ch.at(i+1)).y,vw,vh,sw,sh);ctx.beginPath();ctx.moveTo(a.x+ox,a.y+oy);ctx.lineTo(b.x+ox,b.y+oy);ctx.lineWidth=Math.max(10,pw*.22*(1-i*.14))+pad;ctx.stroke();}});
+  };
+  ctx.save();ctx.lineJoin=ctx.lineCap='round';
+  ctx.strokeStyle='rgba(0,0,0,.3)';pass(shf+10,14,6);ctx.strokeStyle='rgba(255,255,255,.38)';pass(shf,0,7);
+  ctx.globalCompositeOperation='destination-out';ctx.strokeStyle=ctx.fillStyle='#000';pass(shf,0,0);ctx.fill();ctx.restore();
 }
 
 function loop(now){
   requestAnimationFrame(loop);
-  if(now-lastRun<STEP_MS)return;
-  const sw=innerWidth,sh=innerHeight;
-  if(c.width!==sw||c.height!==sh){c.width=sw;c.height=sh;}
-  if(hl&&v.readyState>=2&&v.videoWidth>0&&v.currentTime!==lastT){
-    lastRun=now;lastT=v.currentTime;
-    frames++;
-    if(now-fpsTime>=1000){curFps=frames;frames=0;fpsTime=now;tag.textContent='STEP '+(((idx-1)%3)+1)+' OF 3 • '+curFps+' FPS';}
-    ctx.clearRect(0,0,sw,sh);
+  const ipd=vr?12:0;
+  $('cL').style.transform=`translate3d(${yaw*9+ipd}px,${pit*9}px,0)`;
+  if(vr)$('cR').style.transform=`translate3d(${yaw*9-ipd}px,${pit*9}px,0)`;
+  if(now-lastR<25)return;
+  const sw=vr?innerWidth/2:innerWidth,sh=innerHeight,v=$('vL');
+  if($('gL').width!==sw||$('gL').height!==sh){$('gL').width=$('gR').width=sw;$('gL').height=$('gR').height=sh;}
+  if(hl&&v.readyState>=2&&v.videoWidth&&v.currentTime!==lastT){
+    lastR=now;lastT=v.currentTime;$('gL').getContext('2d').clearRect(0,0,sw,sh);if(vr)$('gR').getContext('2d').clearRect(0,0,sw,sh);
     const res=hl.detectForVideo(v,now);
-    if(res.landmarks&&res.landmarks.length){
-      const lm=res.landmarks.at(0);
-      drawFastHandOutline(lm,v.videoWidth,v.videoHeight,sw,sh);
-      const th=lm.at(4),ix=lm.at(8),cp=map(ix.x,ix.y,v.videoWidth,v.videoHeight,sw,sh);
-      cur.style.display='block';cur.style.left=cp.x+'px';cur.style.top=cp.y+'px';
-      const pinch=Math.hypot(th.x-ix.x,th.y-ix.y)<0.055;
-      cur.classList.toggle('pinch',pinch);
-      const r=btn.getBoundingClientRect(),hov=cp.x>=r.left&&cp.x<=r.right&&cp.y>=r.top&&cp.y<=r.bottom;
-      btn.classList.toggle('hover',hov);
-      if(hov&&pinch&&!wasP)next();
-      wasP=pinch;
-    }else cur.style.display='none';
+    if(res.landmarks?.length){
+      const lm=res.landmarks.at(0),ix=lm.at(8),th=lm.at(4),cp=map(ix.x,ix.y,v.videoWidth,v.videoHeight,sw,sh);
+      drawHand($('gL').getContext('2d'),lm,v.videoWidth,v.videoHeight,sw,sh,vr?8:0);
+      if(vr)drawHand($('gR').getContext('2d'),lm,v.videoWidth,v.videoHeight,sw,sh,-8);
+      $('uL').style.display='block';$('uL').style.left=(cp.x+(vr?8:0))+'px';$('uL').style.top=cp.y+'px';
+      $('uR').style.display=vr?'block':'none';$('uR').style.left=(cp.x-8)+'px';$('uR').style.top=cp.y+'px';
+      const hit=el=>{const r=el.getBoundingClientRect();return cp.x>=r.left-10&&cp.x<=r.right+10&&cp.y>=r.top-10&&cp.y<=r.bottom+10;};
+      const hB=hit($('bL')),hR=hit($('rc')),hV=hit($('vr')),hov=hB||hR||hV;
+      hov?(hovT||(hovT=now)):(hovT=0);
+      const pr=hov&&((hovT&&now-hovT>300)||(lastZ!==null&&ix.z-lastZ<-0.022)||Math.hypot(th.x-ix.x,th.y-ix.y)<.055);
+      lastZ=ix.z;$('uL').classList.toggle('p',pr);$('uR').classList.toggle('p',pr);
+      $('bL').classList.toggle('h',hB);$('bR').classList.toggle('h',hB);$('bL').classList.toggle('p',hB&&pr);$('bR').classList.toggle('p',hB&&pr);
+      if(pr&&!wasP){if(hB)next();else if(hR)$('rc').click();else if(hV)$('vr').click();hovT=now+600;}
+      wasP=pr;
+    }else{$('uL').style.display=$('uR').style.display='none';hovT=0;lastZ=null;}
   }
 }
 </script>
