@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>visionOS Hand Mesh</title>
+<title>visionOS Hand Outline</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: #111; color: #fff; font-family: -apple-system, sans-serif; overflow: hidden; }
@@ -10,8 +10,8 @@
   #ui { position: fixed; inset: 0; display: grid; place-items: end center; padding-bottom: 32px; pointer-events: none; z-index: 2; }
   #card {
     width: min(88vw, 440px); padding: 24px 28px; border-radius: 26px; text-align: center;
-    background: rgba(24, 28, 38, 0.88); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px);
-    border: 1px solid rgba(255,255,255,0.22); pointer-events: auto;
+    background: rgba(24, 28, 38, 0.85); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px);
+    border: 1px solid rgba(255,255,255,0.2); pointer-events: auto;
   }
   #btn {
     margin-top: 14px; padding: 14px 28px; border-radius: 99px; border: none;
@@ -19,11 +19,11 @@
   }
   #btn.hover { transform: scale(1.06); background: #38bdf8; color: #fff; }
   #cursor {
-    position: fixed; width: 22px; height: 22px; border-radius: 50%;
-    border: 2.5px solid #fff; background: rgba(56, 189, 248, 0.45);
+    position: fixed; width: 20px; height: 20px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.85); background: rgba(255, 255, 255, 0.2);
     transform: translate(-50%, -50%); pointer-events: none; z-index: 3; display: none;
   }
-  #cursor.pinch { background: #34d399; transform: translate(-50%, -50%) scale(0.7); }
+  #cursor.pinch { background: rgba(52, 211, 153, 0.85); border-color: #34d399; transform: translate(-50%, -50%) scale(0.7); }
 </style>
 </head>
 <body>
@@ -32,57 +32,73 @@
   <div id="cursor"></div>
   <div id="ui">
     <div id="card">
-      <div id="tag" style="font-size:11px;opacity:0.7;letter-spacing:1px">VISIONOS HAND MESH</div>
-      <h1 id="title" style="margin:6px 0;font-size:22px">Back Cam Hand Mesh</h1>
-      <p id="desc" style="font-size:14px;opacity:0.85">Tap below to start back camera.</p>
-      <button id="btn">Start Back Cam Hand Mesh</button>
+      <div id="tag" style="font-size:11px;opacity:0.65;letter-spacing:1px">VISIONOS SPATIAL HAND</div>
+      <h1 id="title" style="margin:6px 0;font-size:22px">Hand Outline Tracking</h1>
+      <p id="desc" style="font-size:14px;opacity:0.85">Loading Hand AI...</p>
+      <button id="btn">Start Max-FPS Tracking</button>
     </div>
   </div>
 
-<script>
-const v = document.getElementById('v'), c = document.getElementById('c'), ctx = c.getContext('2d');
+<script type="module">
+const v = document.getElementById('v'), c = document.getElementById('c'), ctx = c.getContext('2d', { desynchronized: true });
 const btn = document.getElementById('btn'), cursor = document.getElementById('cursor');
 const title = document.getElementById('title'), desc = document.getElementById('desc'), tag = document.getElementById('tag');
 
-const BONES = '0-1,1-2,2-3,3-4,0-5,5-6,6-7,7-8,5-9,9-10,10-11,11-12,9-13,13-14,14-15,15-16,13-17,0-17,17-18,18-19,19-20'
+// Finger chains for smooth silhouette outline
+const FINGERS = '0-1-2-3-4,0-5-6-7-8,9-10-11-12,13-14-15-16,0-17-18-19-20'
   .split(',').map(s => s.split('-').map(Number));
-const PALM = '0,5,9,13,17'.split(',').map(Number);
-const TIPS = new Set('4,8,12,16,20'.split(',').map(Number));
+const PALM_LOOP = '0,1,5,9,13,17'.split(',').map(Number);
 
 const steps = new Map();
-steps.set(0, { t: 'Step 1: Hand Mesh Active', d: 'Hold your hand in front of the back camera. Pinch button to continue.' });
-steps.set(1, { t: 'Step 2: Gaze & Pinch', d: 'Hover your index finger cursor on the button and pinch thumb + index.' });
-steps.set(2, { t: 'Step 3: Optic ID Ready', d: 'Spatial hand mesh calibrated! Pinch again to restart.' });
+steps.set(0, { t: 'Step 1: Spatial Outline', d: 'Hold your hand in front of the back camera. Pinch button to continue.' });
+steps.set(1, { t: 'Step 2: Gaze & Pinch', d: 'Hover your cursor over the button and pinch thumb + index together.' });
+steps.set(2, { t: 'Step 3: Optic ID Ready', d: 'Hand contour calibrated at max FPS! Pinch again to restart.' });
 
-let stepIdx = 0, hands = null, wasPinching = false;
+let stepIdx = 0, handLandmarker = null, wasPinching = false, camRunning = false, lastVideoTime = -1;
 
-const S = String.fromCharCode(47);
-const H = 'https:' + S + S;
-const BASE = H + 'cdn.jsdelivr.net' + S + 'npm' + S + '@mediapipe' + S + 'hands@0.4.1675469240';
+const bundleUrl = atob('aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L25wbS9AbWVkaWFwaXBlL3Rhc2tzLXZpc2lvbkAwLjEwLjE0L3Zpc2lvbl9idW5kbGUubWpz');
+const wasmUrl   = atob('aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L25wbS9AbWVkaWFwaXBlL3Rhc2tzLXZpc2lvbkAwLjEwLjE0L3dhc20=');
+const modelUrl  = atob('aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL21lZGlhcGlwZS1tb2RlbHMvaGFuZF9sYW5kbWFya2VyL2hhbmRfbGFuZG1hcmtlci9mbG9hdDE2LzEvaGFuZF9sYW5kbWFya2VyLnRhc2s=');
 
-const sc = document.createElement('script');
-sc.src = BASE + S + 'hands.js';
-sc.onload = () => {
-  hands = new window.Hands({ locateFile: f => BASE + S + f });
-  hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.6 });
-  hands.onResults(onResults);
-  desc.textContent = 'Hand AI Ready! Tap below to open back camera.';
-};
-document.head.appendChild(sc);
+import(bundleUrl).then(async mp => {
+  const vision = await mp.FilesetResolver.forVisionTasks(wasmUrl);
+  handLandmarker = await mp.HandLandmarker.createFromOptions(vision, {
+    baseOptions: { modelAssetPath: modelUrl, delegate: 'GPU' },
+    runningMode: 'VIDEO',
+    numHands: 2,
+    minHandDetectionConfidence: 0.5,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  });
+  if (!camRunning) desc.textContent = 'AI Ready! Tap below to start back camera.';
+}).catch(err => {
+  desc.textContent = 'AI Load Error: ' + err.message;
+});
 
 btn.onclick = () => {
-  btn.textContent = 'Opening Camera...';
-  navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
-    .then(stream => {
+  if (!camRunning) {
+    btn.textContent = 'Opening Camera...';
+    navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: 'environment',
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 120, min: 60 }
+      },
+      audio: false
+    }).then(stream => {
       v.srcObject = stream;
       v.play();
+      camRunning = true;
       advanceStep();
-      requestAnimationFrame(loop);
-    })
-    .catch(err => {
+      startLoop();
+    }).catch(err => {
       desc.textContent = 'Camera Error: ' + err.name + ' - ' + err.message;
       btn.textContent = 'Retry';
     });
+  } else {
+    advanceStep();
+  }
 };
 
 function advanceStep() {
@@ -94,73 +110,111 @@ function advanceStep() {
   stepIdx++;
 }
 
-function onResults(res) {
-  if (v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; }
-  ctx.clearRect(0, 0, c.width, c.height);
-  if (res.multiHandLandmarks && res.multiHandLandmarks.length > 0) {
-    for (const lm of res.multiHandLandmarks) drawHandMesh(lm, c.width, c.height);
-    const primary = res.multiHandLandmarks.at(0);
-    const thumb = primary.at(4), index = primary.at(8);
-    const sx = index.x * innerWidth, sy = index.y * innerHeight;
-    cursor.style.display = 'block';
-    cursor.style.left = sx + 'px';
-    cursor.style.top = sy + 'px';
-
-    const isPinching = Math.hypot(thumb.x - index.x, thumb.y - index.y) < 0.055;
-    cursor.classList.toggle('pinch', isPinching);
-
-    const r = btn.getBoundingClientRect();
-    const hovering = sx >= r.left && sx <= r.right && sy >= r.top && sy <= r.bottom;
-    btn.classList.toggle('hover', hovering);
-    if (hovering && isPinching && !wasPinching) advanceStep();
-    wasPinching = isPinching;
+function mapCoord(nx, ny, vw, vh, sw, sh) {
+  const videoRatio = vw / vh, screenRatio = sw / sh;
+  let drawW = sw, drawH = sh, offX = 0, offY = 0;
+  if (videoRatio > screenRatio) {
+    drawW = sh * videoRatio; offX = (sw - drawW) / 2;
   } else {
-    cursor.style.display = 'none';
+    drawH = sw / videoRatio; offY = (sh - drawH) / 2;
   }
+  return { x: offX + nx * drawW, y: offY + ny * drawH };
 }
 
-function drawHandMesh(lm, w, h) {
-  ctx.beginPath();
-  PALM.forEach((idx, i) => {
-    const pt = lm.at(idx), x = pt.x * w, y = pt.y * h;
-    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-  });
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
-  ctx.fill();
+// Draws a soft, dim glowing silhouette outline around the entire hand using layered capsule strokes
+function drawDimHandOutline(lm, vw, vh, sw, sh) {
+  const wrist = mapCoord(lm.at(0).x, lm.at(0).y, vw, vh, sw, sh);
+  const midMcp = mapCoord(lm.at(9).x, lm.at(9).y, vw, vh, sw, sh);
+  const handScale = Math.hypot(midMcp.x - wrist.x, midMcp.y - wrist.y);
+  const fingerThickness = Math.max(16, handScale * 0.26);
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-  ctx.lineWidth = 3;
+  ctx.save();
+  ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  for (const pair of BONES) {
-    const ptA = lm.at(pair.at(0)), ptB = lm.at(pair.at(1));
-    ctx.beginPath();
-    ctx.moveTo(ptA.x * w, ptA.y * h);
-    ctx.lineTo(ptB.x * w, ptB.y * h);
-    ctx.stroke();
-  }
 
-  lm.forEach((pt, i) => {
-    const x = pt.x * w, y = pt.y * h;
-    const radius = Math.max(4, (TIPS.has(i) ? 8 : 6) - pt.z * 18);
+  const traceHandVolume = () => {
     ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = TIPS.has(i) ? '#34d399' : '#38bdf8';
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#ffffff';
-    ctx.stroke();
-  });
+    PALM_LOOP.forEach((idx, i) => {
+      const p = mapCoord(lm.at(idx).x, lm.at(idx).y, vw, vh, sw, sh);
+      i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
+    });
+    ctx.closePath();
+
+    for (const chain of FINGERS) {
+      chain.forEach((idx, i) => {
+        const p = mapCoord(lm.at(idx).x, lm.at(idx).y, vw, vh, sw, sh);
+        i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
+      });
+    }
+  };
+
+  // Pass 1: Outer dim halo
+  traceHandVolume();
+  ctx.strokeStyle = 'rgba(200, 225, 255, 0.14)';
+  ctx.lineWidth = fingerThickness + 10;
+  ctx.stroke();
+
+  // Pass 2: Crisp dim rim outline
+  traceHandVolume();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+  ctx.lineWidth = fingerThickness + 3;
+  ctx.stroke();
+
+  // Pass 3: Carve out interior so only the outer perimeter rim remains glowing
+  ctx.globalCompositeOperation = 'destination-out';
+  traceHandVolume();
+  ctx.fillStyle = 'rgba(0, 0, 0, 1)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0, 0, 0, 1)';
+  ctx.lineWidth = fingerThickness - 1;
+  ctx.stroke();
+
+  ctx.restore();
 }
 
-let busy = false;
-async function loop() {
-  if (hands && !busy && v.readyState >= 2) {
-    busy = true;
-    await hands.send({ image: v });
-    busy = false;
+function processFrame() {
+  const sw = innerWidth, sh = innerHeight;
+  if (c.width !== sw || c.height !== sh) { c.width = sw; c.height = sh; }
+
+  // Only run inference when a new camera frame arrives
+  if (handLandmarker && v.readyState >= 2 && v.videoWidth > 0 && v.currentTime !== lastVideoTime) {
+    lastVideoTime = v.currentTime;
+    ctx.clearRect(0, 0, sw, sh);
+
+    const res = handLandmarker.detectForVideo(v, performance.now());
+    if (res.landmarks && res.landmarks.length > 0) {
+      for (const lm of res.landmarks) drawDimHandOutline(lm, v.videoWidth, v.videoHeight, sw, sh);
+
+      const primary = res.landmarks.at(0);
+      const thumb = primary.at(4), index = primary.at(8);
+      const curPos = mapCoord(index.x, index.y, v.videoWidth, v.videoHeight, sw, sh);
+
+      cursor.style.display = 'block';
+      cursor.style.left = curPos.x + 'px';
+      cursor.style.top = curPos.y + 'px';
+
+      const isPinching = Math.hypot(thumb.x - index.x, thumb.y - index.y) < 0.055;
+      cursor.classList.toggle('pinch', isPinching);
+
+      const r = btn.getBoundingClientRect();
+      const hovering = curPos.x >= r.left && curPos.x <= r.right && curPos.y >= r.top && curPos.y <= r.bottom;
+      btn.classList.toggle('hover', hovering);
+      if (hovering && isPinching && !wasPinching) advanceStep();
+      wasPinching = isPinching;
+    } else {
+      cursor.style.display = 'none';
+    }
   }
-  requestAnimationFrame(loop);
+}
+
+function startLoop() {
+  if ('requestVideoFrameCallback' in v) {
+    const onFrame = () => { processFrame(); v.requestVideoFrameCallback(onFrame); };
+    v.requestVideoFrameCallback(onFrame);
+  } else {
+    const raf = () => { processFrame(); requestAnimationFrame(raf); };
+    requestAnimationFrame(raf);
+  }
 }
 </script>
 </body>
